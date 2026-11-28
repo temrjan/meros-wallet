@@ -363,16 +363,33 @@ describe('UnlockPinScreen', () => {
       expect(mockRetrieveUnlockSecret).toHaveBeenCalledTimes(1);
     });
 
-    it('does NOT start biometry when consent was never given', async () => {
+    it('starts biometry automatically by default when not explicitly disabled (null)', async () => {
       mockBiometricOptIn = null;
       jest
         .spyOn(Keychain, 'getSupportedBiometryType')
         .mockResolvedValue(Keychain.BIOMETRY_TYPE.FINGERPRINT);
+      mockRetrieveUnlockSecret.mockResolvedValue(SECRET_HEX);
       await act(async () => {
         renderer.create(<UnlockPinScreen />);
-        await flush();
+        await drain();
       });
-      expect(mockRetrieveUnlockSecret).not.toHaveBeenCalled();
+      expect(mockRetrieveUnlockSecret).toHaveBeenCalledTimes(1);
+      expect(mockUnlockWallet).toHaveBeenCalledWith(SECRET_HEX);
+    });
+
+    it('dismissing auto-started biometry leaves PIN pad ready without error toast', async () => {
+      mockBiometricOptIn = null;
+      jest
+        .spyOn(Keychain, 'getSupportedBiometryType')
+        .mockResolvedValue(Keychain.BIOMETRY_TYPE.FINGERPRINT);
+      mockRetrieveUnlockSecret.mockRejectedValueOnce(new Error('cancelled'));
+      await act(async () => {
+        renderer.create(<UnlockPinScreen />);
+        await drain();
+      });
+      expect(mockRetrieveUnlockSecret).toHaveBeenCalledTimes(1);
+      expect(mockToastError).not.toHaveBeenCalled();
+      expect(pinPadProps.disabled).toBe(false);
     });
 
     it('does NOT start biometry when the owner declined', async () => {
@@ -453,7 +470,9 @@ describe('UnlockPinScreen', () => {
       jest
         .spyOn(Keychain, 'getSupportedBiometryType')
         .mockResolvedValue('FaceID' as any);
-      mockRetrieveUnlockSecret.mockResolvedValue(SECRET_HEX);
+      mockRetrieveUnlockSecret
+        .mockRejectedValueOnce(new Error('auto prompt dismissed'))
+        .mockResolvedValueOnce(SECRET_HEX);
       let tr!: renderer.ReactTestRenderer;
       await act(async () => {
         tr = renderer.create(<UnlockPinScreen />);
@@ -466,7 +485,7 @@ describe('UnlockPinScreen', () => {
         btn.props.onPress();
         await drain();
       });
-      expect(mockRetrieveUnlockSecret).toHaveBeenCalledTimes(1);
+      expect(mockRetrieveUnlockSecret).toHaveBeenCalledTimes(2);
       expect(mockUnlockWallet).toHaveBeenCalledTimes(1);
       expect(mockRefresh).toHaveBeenCalledTimes(1);
     });
@@ -475,7 +494,9 @@ describe('UnlockPinScreen', () => {
       jest
         .spyOn(Keychain, 'getSupportedBiometryType')
         .mockResolvedValue('FaceID' as any);
-      mockRetrieveUnlockSecret.mockResolvedValue(SECRET_HEX);
+      mockRetrieveUnlockSecret
+        .mockRejectedValueOnce(new Error('auto prompt dismissed'))
+        .mockResolvedValueOnce(SECRET_HEX);
       mockVerifyPin.mockReset();
       let tr!: renderer.ReactTestRenderer;
       await act(async () => {
@@ -490,7 +511,7 @@ describe('UnlockPinScreen', () => {
         await drain();
       });
       expect(mockVerifyPin).not.toHaveBeenCalled();
-      expect(mockRetrieveUnlockSecret).toHaveBeenCalledTimes(1);
+      expect(mockRetrieveUnlockSecret).toHaveBeenCalledTimes(2);
       expect(mockUnlockWallet).toHaveBeenCalledTimes(1);
     });
 
@@ -498,14 +519,16 @@ describe('UnlockPinScreen', () => {
       jest
         .spyOn(Keychain, 'getSupportedBiometryType')
         .mockResolvedValue('Fingerprint' as any);
-      mockRetrieveUnlockSecret.mockRejectedValue(
-        new MockedException(
-          'crypto_failed',
-          'E_CRYPTO_FAILED',
-          'Wrapped error: Key permanently invalidated',
-          undefined,
-        ),
-      );
+      mockRetrieveUnlockSecret
+        .mockRejectedValueOnce(new Error('auto prompt dismissed'))
+        .mockRejectedValueOnce(
+          new MockedException(
+            'crypto_failed',
+            'E_CRYPTO_FAILED',
+            'Wrapped error: Key permanently invalidated',
+            undefined,
+          ),
+        );
       let tr!: renderer.ReactTestRenderer;
       await act(async () => {
         tr = renderer.create(<UnlockPinScreen />);

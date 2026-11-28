@@ -155,9 +155,9 @@ function UnlockPinScreen() {
   useEffect(() => {
     if (autoPromptFired.current) return;
     if (biometryType === null) return;
-    if (biometricOptIn !== true) return;
+    if (biometricOptIn === false) return;
     autoPromptFired.current = true;
-    handleBiometricUnlock().catch(() => {});
+    handleBiometricUnlock(true).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps -- handleBiometricUnlock lives in the component closure; including it would re-run this effect on every render, which is exactly the re-prompt loop the ref guards against.
   }, [biometryType, biometricOptIn]);
 
@@ -301,7 +301,7 @@ function UnlockPinScreen() {
     );
   }
 
-  async function handleBiometricUnlock(): Promise<void> {
+  async function handleBiometricUnlock(isAutoPrompt = false): Promise<void> {
     if (isVerifying || lockoutRemaining !== null) return;
     setIsVerifying(true);
     // Standalone unlock path: no PIN verification here. The secret is
@@ -316,7 +316,9 @@ function UnlockPinScreen() {
         setKeyInvalidated(true);
         return;
       }
-      toast.error('Biometric unlock failed. Please use your PIN.');
+      if (!isAutoPrompt) {
+        toast.error('Biometric unlock failed. Please use your PIN.');
+      }
     } finally {
       setIsVerifying(false);
     }

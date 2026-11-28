@@ -47,9 +47,9 @@ function SettingsScreen() {
   const { lockTimeoutSec, setLockTimeoutSec, proxyEnabled, setProxyEnabled } =
     useSettingsStore();
 
-  // Biometric consent (finding #11). The switch appears only when the device
-  // actually has enrolled biometry — `null` means "not asked yet", which
-  // reads as Off here and keeps the unlock screen from auto-starting.
+  // Biometric unlock (finding #11). Enabled by default (`null` or `true`) when
+  // the device has enrolled biometry; switching off persists `false` so the
+  // lock screen uses PIN-only entry with no system dialog.
   const biometricOptIn = usePinSetupStore((s) => s.biometricOptIn);
   const setBiometricOptIn = usePinSetupStore((s) => s.setBiometricOptIn);
   const [biometryAvailable, setBiometryAvailable] = useState(false);
@@ -149,7 +149,7 @@ function SettingsScreen() {
           <View className="mt-4 flex-row items-center justify-between">
             <Text className="text-ink text-sm">Unlock with biometrics</Text>
             <Switch
-              value={biometricOptIn === true}
+              value={biometricOptIn !== false}
               onValueChange={setBiometricOptIn}
               accessibilityLabel="Unlock with biometrics"
             />
