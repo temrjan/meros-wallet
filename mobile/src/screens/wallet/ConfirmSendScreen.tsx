@@ -58,14 +58,15 @@
  *   - `Warn`  → primary CTA (enabled) + amber findings banner
  *   - `Block` → CTA disabled (red `danger` variant) + red banner
  *
- * - **Post-broadcast UX.** Toast with truncated tx hash + Etherscan
- *   `Linking.openURL` (fire-and-forget — `.catch` surfaces a fallback
- *   toast if no browser handler is registered). `walletStore.refresh`
- *   runs detached so balance updates while we navigate to Activity.
+ * - **Post-broadcast UX.** Toast with truncated tx hash and in-app
+ *   handoff to the Activity tab (tapping a row in Activity opens the
+ *   chain explorer on demand without yanking the user out of the wallet
+ *   immediately on broadcast). `walletStore.refresh` runs detached so
+ *   balance updates while we navigate to Activity.
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Linking, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
@@ -82,7 +83,6 @@ import { Button } from '../../components/Button';
 import { PageHeader } from '../../components/PageHeader';
 import { Spinner } from '../../components/Spinner';
 import { toast } from '../../components/Toast';
-import { txUrl } from '../../lib/chainExplorer';
 import { formatWeiToEth } from '../../lib/ethAmount';
 import { getWalletHandle } from '../../lib/walletHandle';
 import { useNetworkStore } from '../../stores/networkStore';
@@ -307,23 +307,6 @@ function ConfirmSendScreen() {
       const hashShort =
         op.txHash !== undefined ? truncateTxHash(op.txHash) : op.id.slice(0, 10);
       toast.success(`Sent ${hashShort}`);
-      if (op.txHash !== undefined) {
-        const url = txUrl(op.chainId, op.txHash);
-        if (url !== null) {
-          // `Linking.openURL` can throw synchronously on some runtimes
-          // when no handler is registered (test env without RN's Linking
-          // mock most prominently). Wrap to cover both the sync-throw
-          // and async-reject paths — neither should derail the
-          // navigation / refresh handoff that follows.
-          try {
-            Linking.openURL(url).catch(() => {
-              toast.error('Cannot open explorer');
-            });
-          } catch {
-            toast.error('Cannot open explorer');
-          }
-        }
-      }
       // Detached refresh — navigation happens immediately so the user
       // lands on Activity without waiting for the balance round-trip.
       refresh().catch(() => undefined);

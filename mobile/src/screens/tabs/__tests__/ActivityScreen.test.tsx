@@ -9,7 +9,7 @@
  */
 
 import React from 'react';
-import renderer from 'react-test-renderer';
+import renderer, { act } from 'react-test-renderer';
 
 type ActivityPhase = 'idle' | 'loading' | 'loaded' | 'error';
 type Entry = {
@@ -21,10 +21,12 @@ type Entry = {
   valueFormatted: string;
   timestamp: bigint;
   timeAgo: string;
+  status?: 'pending' | 'confirmed' | 'failed';
 };
 
 const mockFetch = jest.fn(async () => undefined);
 const mockAbort = jest.fn();
+const mockWalletRefresh = jest.fn(async () => undefined);
 let mockActivityState: {
   phase: ActivityPhase;
   entries: Entry[];
@@ -54,8 +56,13 @@ jest.mock('../../../stores/activityStore', () => ({
 }));
 
 jest.mock('../../../stores/walletStore', () => ({
-  useWalletStore: (selector: (s: unknown) => unknown) =>
-    selector({ address: mockWalletAddress }),
+  useWalletStore: Object.assign(
+    (selector: (s: unknown) => unknown) =>
+      selector({ address: mockWalletAddress }),
+    {
+      getState: () => ({ refresh: mockWalletRefresh }),
+    },
+  ),
 }));
 
 jest.mock('../../../components/TransactionRow', () => ({
@@ -76,6 +83,7 @@ describe('ActivityScreen', () => {
   beforeEach(() => {
     mockFetch.mockClear();
     mockAbort.mockClear();
+    mockWalletRefresh.mockClear();
     mockActivityState = { phase: 'idle', entries: [], error: undefined };
     mockWalletAddress = '0x6f7c8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f';
     // No jest.resetModules() here (same call is disabled in
@@ -126,5 +134,57 @@ describe('ActivityScreen', () => {
     };
     const Screen = loadScreen();
     expect(() => renderer.create(<Screen />)).not.toThrow();
+  });
+
+  it('auto-polls while an entry is pending and refreshes wallet balance once confirmed', async () => {
+    jest.useFakeTimers();
+    try {
+      mockActivityState = {
+        phase: 'loaded',
+        entries: [
+          {
+            txHash: '0xpending',
+            chainId: 11155111n,
+            chainName: 'Sepolia',
+            from: '0x6f7c8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f',
+            to: '0xaaaa1111bbbb2222cccc3333dddd4444eeee5555',
+            valueFormatted: '0.001 ETH',
+            timestamp: 1_700_000_000n,
+            timeAgo: 'Pending',
+            status: 'pending',
+          },
+        ],
+        error: undefined,
+      };
+      const Screen = loadScreen();
+      let tree!: renderer.ReactTestRenderer;
+      await act(async () => {
+        tree = renderer.create(<Screen />);
+      });
+      mockFetch.mockClear();
+
+      await act(async () => {
+        jest.advanceTimersByTime(5_000);
+      });
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(mockWalletRefresh).not.toHaveBeenCalled();
+
+      mockActivityState = {
+        ...mockActivityState,
+        entries: [{ ...mockActivityState.entries[0], status: 'confirmed', timeAgo: '1m ago' }],
+      };
+      await act(async () => {
+        tree.update(<Screen />);
+      });
+      expect(mockWalletRefresh).toHaveBeenCalledTimes(1);
+
+      mockFetch.mockClear();
+      await act(async () => {
+        jest.advanceTimersByTime(10_000);
+      });
+      expect(mockFetch).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

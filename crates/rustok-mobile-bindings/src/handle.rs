@@ -732,10 +732,18 @@ impl WalletHandle {
         const LIMIT: u32 = 20;
         let addr = self.require_address().await?;
         let provider = self.provider_arc();
-        let dto = self
-            .explorer
-            .fetch_history(addr, provider.chains(), LIMIT)
-            .await;
+        let exec = Executor::new(provider.as_ref(), &self.journal);
+        // Reconcile broadcast-but-unconfirmed journal entries against on-chain
+        // receipts concurrently with the explorer fetch so newly mined transfers
+        // transition from "Pending" to confirmed even after leaving ConfirmSendScreen.
+        let reconcile = async {
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(6), exec.refresh_pending())
+                .await;
+        };
+        let (_, dto) = tokio::join!(
+            reconcile,
+            self.explorer.fetch_history(addr, provider.chains(), LIMIT),
+        );
 
         let mut merged = Vec::new();
         for chain in provider.chains() {
