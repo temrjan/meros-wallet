@@ -373,7 +373,7 @@ describe('ConfirmSendScreen', () => {
     expect(findByA11y(tree, 'Confirm send').props.disabled).toBe(false);
   });
 
-  it('opens the Etherscan link after the operation broadcasts', async () => {
+  it('does not auto-open the external explorer on broadcast and navigates to Activity instead', async () => {
     mountWithBridge({});
     const openSpy = jest
       .spyOn(Linking, 'openURL')
@@ -382,9 +382,8 @@ describe('ConfirmSendScreen', () => {
     await act(async () => {
       findByA11y(tree, 'Confirm send').props.onPress();
     });
-    expect(openSpy).toHaveBeenCalledWith(
-      `https://sepolia.etherscan.io/tx/${SAMPLE_OPERATION.txHash}`,
-    );
+    expect(openSpy).not.toHaveBeenCalled();
+    expect(mockNavigate).toHaveBeenCalledWith('Tabs', { screen: 'Activity' });
     openSpy.mockRestore();
   });
 
