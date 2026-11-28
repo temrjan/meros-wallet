@@ -446,6 +446,29 @@ impl<'a> Executor<'a> {
             ))
         }
     }
+
+    /// Refresh all `Broadcast` operations in the journal against on-chain
+    /// receipts. Best-effort per operation: an RPC error on one chain leaves
+    /// that entry in `Broadcast` without aborting remaining operations.
+    ///
+    /// Returns the number of operations that transitioned out of `Broadcast`
+    /// (`Confirmed` or `Failed`).
+    ///
+    /// # Errors
+    ///
+    /// [`AccountError::Journal`] if listing pending operations fails.
+    pub async fn refresh_pending(&self) -> Result<usize, AccountError> {
+        let pending = self.journal.pending_broadcast()?;
+        let mut transitioned = 0;
+        for op in pending {
+            if let Ok(Some(updated)) = self.status(&op.id).await
+                && updated.status != OperationStatus::Broadcast
+            {
+                transitioned += 1;
+            }
+        }
+        Ok(transitioned)
+    }
 }
 
 #[cfg(test)]
@@ -1150,5 +1173,87 @@ mod tests {
             st.sent_payloads[0], st.sent_payloads[2],
             "attempt 3 signed fresh payload with higher max_fee_per_gas"
         );
+    }
+
+    #[tokio::test]
+    async fn refresh_pending_transitions_mined_broadcast_and_tolerates_rpc_errors() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let journal = Journal::open_in_memory().unwrap();
+        let from = address!("f39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+        let to = address!("d8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+        let calls = vec![sample_call()];
+
+        // Operation 1 on chain 8453 (mock RPC returns confirmed receipt at block 0x64).
+        let op1 = journal
+            .insert_draft(8453, from, &calls, SubmissionPath::DirectEoa)
+            .unwrap();
+        let tx_hash_1 = alloy_primitives::b256!(
+            "1111111111111111111111111111111111111111111111111111111111111111"
+        );
+        journal.mark_broadcast(&op1.id, tx_hash_1).unwrap();
+
+        // Operation 2 on chain 10 (no chain configured -> ProviderError::ChainNotFound,
+        // must remain Broadcast without aborting refresh_pending).
+        let op2 = journal
+            .insert_draft(10, from, &calls, SubmissionPath::DirectEoa)
+            .unwrap();
+        let tx_hash_2 = alloy_primitives::b256!(
+            "2222222222222222222222222222222222222222222222222222222222222222"
+        );
+        journal.mark_broadcast(&op2.id, tx_hash_2).unwrap();
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let bloom = format!("0x{}", "00".repeat(256));
+        let receipt_json = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+                "type": "0x2",
+                "status": "0x1",
+                "cumulativeGasUsed": "0x5208",
+                "logs": [],
+                "logsBloom": bloom,
+                "transactionHash": tx_hash_1,
+                "transactionIndex": "0x0",
+                "blockHash": "0x3333333333333333333333333333333333333333333333333333333333333333",
+                "blockNumber": "0x64",
+                "gasUsed": "0x5208",
+                "effectiveGasPrice": "0x3b9aca00",
+                "from": from,
+                "to": to,
+                "contractAddress": null
+            }
+        })
+        .to_string();
+
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut buf = vec![0u8; 4096];
+                let _ = socket.read(&mut buf).await;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    receipt_json.len(),
+                    receipt_json
+                );
+                let _ = socket.write_all(resp.as_bytes()).await;
+                let _ = socket.shutdown().await;
+            }
+        });
+
+        let provider = single_chain_provider(format!("http://{addr}"));
+        let transitioned = Executor::new(&provider, &journal)
+            .refresh_pending()
+            .await
+            .expect("refresh_pending should succeed");
+
+        assert_eq!(transitioned, 1);
+        let refreshed_1 = journal.get(&op1.id).unwrap().unwrap();
+        assert_eq!(refreshed_1.status, OperationStatus::Confirmed);
+        assert_eq!(refreshed_1.block_number, Some(100));
+
+        let refreshed_2 = journal.get(&op2.id).unwrap().unwrap();
+        assert_eq!(refreshed_2.status, OperationStatus::Broadcast);
     }
 }

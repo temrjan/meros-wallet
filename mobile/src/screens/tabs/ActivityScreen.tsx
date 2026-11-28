@@ -34,7 +34,7 @@
  * row variant until it gets a dedicated icon.
  */
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, Linking, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -50,6 +50,9 @@ import {
 import { chainName, CHAIN_NAMES, txUrl } from '../../lib/chainExplorer';
 import { useActivityStore } from '../../stores/activityStore';
 import { useNetworkStore } from '../../stores/networkStore';
+import { useWalletStore } from '../../stores/walletStore';
+
+const PENDING_POLL_INTERVAL_MS = 5_000;
 
 function inferDirection(entry: TransactionHistoryEntry): TransactionDirection {
   // PR-3: the bridge record carries the direction (core computes it from
@@ -87,6 +90,28 @@ function ActivityScreen() {
       };
     }, [fetch]),
   );
+
+  // Auto-poll while any visible operation is still pending so newly mined
+  // blocks flip "Pending" -> confirmed without requiring manual pull-to-refresh.
+  const hasPending = entries.some((e) => e.status === 'pending');
+  const hadPendingRef = useRef(false);
+  useEffect(() => {
+    if (hadPendingRef.current && !hasPending) {
+      useWalletStore
+        .getState()
+        .refresh()
+        .catch(() => undefined);
+    }
+    hadPendingRef.current = hasPending;
+
+    if (!hasPending) {
+      return undefined;
+    }
+    const timer = setInterval(() => {
+      fetch().catch(() => undefined);
+    }, PENDING_POLL_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [hasPending, fetch]);
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
