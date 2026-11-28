@@ -143,7 +143,7 @@ describe('SettingsScreen', () => {
       expect(switches.length).toBe(0);
     });
 
-    it('offers the switch, off, when consent was never given', async () => {
+    it('offers the switch, on by default, when biometric unlock was not disabled', async () => {
       mockBiometricOptIn = null;
       let tr!: renderer.ReactTestRenderer;
       await act(async () => {
@@ -153,7 +153,7 @@ describe('SettingsScreen', () => {
       const sw = tr.root.find(
         (n) => n.props?.accessibilityLabel === 'Unlock with biometrics',
       );
-      expect(sw.props.value).toBe(false);
+      expect(sw.props.value).toBe(true);
     });
 
     it('records a refusal when switched off', async () => {
@@ -173,7 +173,8 @@ describe('SettingsScreen', () => {
       expect(mockSetBiometricOptIn).toHaveBeenCalledWith(false);
     });
 
-    it('records consent when switched on', async () => {
+    it('records consent when switched back on after refusal', async () => {
+      mockBiometricOptIn = false;
       let tr!: renderer.ReactTestRenderer;
       await act(async () => {
         tr = renderer.create(<SettingsScreen />);
@@ -182,6 +183,7 @@ describe('SettingsScreen', () => {
       const sw = tr.root.find(
         (n) => n.props?.accessibilityLabel === 'Unlock with biometrics',
       );
+      expect(sw.props.value).toBe(false);
       await act(async () => {
         sw.props.onValueChange(true);
       });
