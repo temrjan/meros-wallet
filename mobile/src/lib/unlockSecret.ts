@@ -34,16 +34,20 @@ const SECRET_BYTES = 32;
 
 const SET_OPTIONS = {
   service: SERVICE,
-  accessControl: Keychain.ACCESS_CONTROL.BIOMETRY_CURRENT_SET_OR_DEVICE_PASSCODE,
+  accessControl: Keychain.ACCESS_CONTROL.BIOMETRY_CURRENT_SET,
   securityLevel: Keychain.SECURITY_LEVEL.SECURE_HARDWARE,
   accessible: Keychain.ACCESSIBLE.WHEN_PASSCODE_SET_THIS_DEVICE_ONLY,
   authenticationPrompt: { title: 'Unlock wallet', cancel: 'Cancel' },
 } as const;
 
+// Exclude DEVICE_CREDENTIAL (`*_OR_DEVICE_PASSCODE`) on read: otherwise Android
+// BiometricPrompt replaces the negative button with the OS lock-screen PIN
+// fallback ("Use PIN" -> global phone passcode) instead of dismissing the
+// biometric sheet to reveal Rustok's own 6-digit app PIN pad.
 const GET_OPTIONS = {
   service: SERVICE,
-  accessControl: Keychain.ACCESS_CONTROL.BIOMETRY_CURRENT_SET_OR_DEVICE_PASSCODE,
-  authenticationPrompt: { title: 'Unlock wallet', cancel: 'Cancel' },
+  accessControl: Keychain.ACCESS_CONTROL.BIOMETRY_CURRENT_SET,
+  authenticationPrompt: { title: 'Unlock wallet', cancel: 'Use PIN' },
 } as const;
 
 const HAS_OPTIONS = { service: SERVICE } as const;

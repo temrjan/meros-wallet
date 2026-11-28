@@ -73,8 +73,9 @@ interface QueuedError {
 
 const store = new Map<string, { username: string; password: string }>();
 
-/** Last options seen by `setGenericPassword`, per service — see `__getLastSetOptions`. */
+/** Last options seen by `setGenericPassword` / `getGenericPassword`, per service. */
 const lastSetOptions = new Map<string, Record<string, unknown>>();
+const lastGetOptions = new Map<string, Record<string, unknown>>();
 const getCallCounter = new Map<string, number>();
 const errorQueue: QueuedError[] = [];
 let nextSetReturnFalse = false;
@@ -115,6 +116,7 @@ function bumpGetCallCounter(service: string): void {
 }
 
 export const ACCESS_CONTROL = {
+  BIOMETRY_CURRENT_SET: 'BiometryCurrentSet',
   BIOMETRY_CURRENT_SET_OR_DEVICE_PASSCODE: 'BiometryCurrentSetOrDevicePasscode',
 } as const;
 
@@ -164,11 +166,19 @@ export function __getLastSetOptions(
   return lastSetOptions.get(service);
 }
 
+/** Options passed to the most recent `getGenericPassword` for `service`. */
+export function __getLastGetOptions(
+  service: string,
+): Record<string, unknown> | undefined {
+  return lastGetOptions.get(service);
+}
+
 export async function getGenericPassword(
   options?: ServiceOptions,
 ): Promise<UserCredentials | false> {
   maybeThrowQueuedError();
   const service = svc(options);
+  lastGetOptions.set(service, { ...(options ?? {}) } as Record<string, unknown>);
   bumpGetCallCounter(service);
   const entry = store.get(service);
   if (entry === undefined) return false;
@@ -215,6 +225,7 @@ export function __setNextBiometryType(type: string | null): void {
 export function __resetKeychainMock(): void {
   store.clear();
   lastSetOptions.clear();
+  lastGetOptions.clear();
   getCallCounter.clear();
   errorQueue.length = 0;
   nextSetReturnFalse = false;

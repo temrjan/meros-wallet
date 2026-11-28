@@ -56,6 +56,8 @@ interface KeychainMockApi {
   __simulateNextRawError(value: unknown): void;
   __forceNextSetReturnFalse(): void;
   __getGetCallCounter(service: string): number;
+  __getLastSetOptions(service: string): Record<string, unknown> | undefined;
+  __getLastGetOptions(service: string): Record<string, unknown> | undefined;
   setGenericPassword(
     username: string,
     password: string,
@@ -354,5 +356,22 @@ describe('crypto polyfill missing', () => {
         writable: true,
       });
     }
+  });
+});
+
+describe('biometric accessControl excludes OS device passcode', () => {
+  test('s. SET_OPTIONS and GET_OPTIONS use BiometryCurrentSet (never *_OR_DEVICE_PASSCODE) and "Use PIN" cancel button', async () => {
+    await mod.getOrCreateUnlockSecret();
+    await mod.retrieveUnlockSecret();
+
+    const setOpts = mock.__getLastSetOptions(SERVICE);
+    const getOpts = mock.__getLastGetOptions(SERVICE);
+
+    expect(setOpts?.accessControl).toBe('BiometryCurrentSet');
+    expect(getOpts?.accessControl).toBe('BiometryCurrentSet');
+    expect(getOpts?.authenticationPrompt).toEqual({
+      title: 'Unlock wallet',
+      cancel: 'Use PIN',
+    });
   });
 });
