@@ -46,21 +46,25 @@ const SAMPLE_BALANCE = {
       chainName: 'Ethereum',
       balanceWei: (2n * ONE_ETH_WEI).toString(),
       balanceFormatted: '2',
+      testnet: false,
     },
     {
       chainId: 8453n,
       chainName: 'Base',
       balanceWei: '0',
       balanceFormatted: '0',
+      testnet: false,
     },
     {
       chainId: 11155111n,
       chainName: 'Sepolia',
       balanceWei: (5n * ONE_ETH_WEI).toString(),
       balanceFormatted: '5',
+      testnet: true,
     },
   ],
   errors: [],
+  failedChainIds: [],
 };
 
 const VALID_ADDRESS = '0x97beed7ff45dfe2d5802686821a0196070cf1951';

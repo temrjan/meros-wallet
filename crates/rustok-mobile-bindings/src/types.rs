@@ -20,19 +20,44 @@ pub struct WalletInfo {
     pub address: String,
 }
 
+// ─── Chain metadata ─────────────────────────────────────────────
+
+/// Static chain metadata exported to mobile clients (`R-01`).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ChainInfoDto {
+    /// EIP-155 chain ID.
+    pub chain_id: u64,
+    /// Human-readable chain name.
+    pub name: String,
+    /// Machine-friendly slug (`"ethereum"`, `"arbitrum"`, etc.).
+    pub slug: String,
+    /// Native token symbol (`"ETH"`).
+    pub native_symbol: String,
+    /// Native token decimals (`18`).
+    pub native_decimals: u8,
+    /// Block explorer base URL (without trailing slash).
+    pub explorer_url: String,
+    /// Whether this chain is a testnet.
+    pub testnet: bool,
+    /// Whether EIP-7702 smart-account delegation is supported on this chain.
+    pub supports_eip7702: bool,
+}
+
 // ─── Balance ────────────────────────────────────────────────────
 
 /// Cross-chain balance summary.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct UnifiedBalance {
-    /// Approximate total across all chains (wei, decimal).
+    /// Approximate total across mainnet (`!testnet`) chains (wei, decimal).
     pub total_wei: String,
-    /// Pre-formatted total (e.g. `"~2.5 ETH"`).
+    /// Pre-formatted mainnet total (e.g. `"~2.5 ETH"`).
     pub approximate_total_formatted: String,
-    /// Per-chain breakdown.
+    /// Per-chain breakdown (includes testnets when configured).
     pub chains: Vec<ChainBalance>,
-    /// Chains that failed to query (non-fatal).
+    /// Human-readable error summaries for chains that failed to query (non-fatal).
     pub errors: Vec<String>,
+    /// Chain IDs whose RPC endpoints all failed during this query (`R-01`).
+    pub failed_chain_ids: Vec<u64>,
 }
 
 /// Per-chain balance entry.
@@ -46,6 +71,8 @@ pub struct ChainBalance {
     pub balance_wei: String,
     /// Pre-formatted balance (e.g. `"1.234 ETH"`).
     pub balance_formatted: String,
+    /// Whether this chain is a testnet (`R-01`).
+    pub testnet: bool,
 }
 
 impl From<rustok_core::provider::ChainBalance> for ChainBalance {
@@ -55,6 +82,7 @@ impl From<rustok_core::provider::ChainBalance> for ChainBalance {
             chain_name: b.chain_name,
             balance_wei: b.balance.to_string(),
             balance_formatted: b.formatted,
+            testnet: b.testnet,
         }
     }
 }
@@ -66,6 +94,7 @@ impl From<rustok_core::provider::UnifiedBalance> for UnifiedBalance {
             approximate_total_formatted: b.approximate_total_formatted,
             chains: b.chains.into_iter().map(ChainBalance::from).collect(),
             errors: b.errors,
+            failed_chain_ids: b.failed_chain_ids,
         }
     }
 }

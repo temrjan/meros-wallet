@@ -150,8 +150,10 @@ mod tests {
                 chain_name: "Ethereum".into(),
                 balance: U256::from(1_000_000_000_000_000_000u128),
                 formatted: "1.0".into(),
+                testnet: false,
             }],
             errors: vec![],
+            failed_chain_ids: vec![],
         };
 
         let dto: rustok_types::UnifiedBalance = core_balance.into();

@@ -1,8 +1,8 @@
 //! Mobile FFI bindings for `rustok-core` via uniffi.
 //!
-//! Exposes a stateful [`WalletHandle`] facade plus two free functions
-//! ([`generate_mnemonic`], [`analyze_transaction`]) to mobile clients
-//! (React Native through `uniffi-bindgen-react-native`).
+//! Exposes a stateful [`WalletHandle`] facade plus three free functions
+//! ([`generate_mnemonic`], [`analyze_transaction`], [`supported_chains`]) to
+//! mobile clients (React Native through `uniffi-bindgen-react-native`).
 //!
 //! # FFI boundary semantics
 //!
@@ -38,11 +38,33 @@ pub use error::{
 };
 pub use handle::{WalletHandle, WalletWithMnemonic, analyze_transaction};
 pub use types::{
-    ActionDto, CallDto, ChainBalance, DelegationStatusDto, FindingDto, LiquiditySource,
-    OperationDto, RouteDto, RuleCategoryDto, SendPreview, SendResult, SeverityDto, SwapPreview,
-    SwapQuote, SwapQuoteParams, TransactionHistory, TransactionHistoryEntry, TransactionPreview,
-    UnifiedBalance, VerdictDto, WalletInfo,
+    ActionDto, CallDto, ChainBalance, ChainInfoDto, DelegationStatusDto, FindingDto,
+    LiquiditySource, OperationDto, RouteDto, RuleCategoryDto, SendPreview, SendResult, SeverityDto,
+    SwapPreview, SwapQuote, SwapQuoteParams, TransactionHistory, TransactionHistoryEntry,
+    TransactionPreview, UnifiedBalance, VerdictDto, WalletInfo,
 };
+
+/// Return static metadata for all chains configured in `rustok-core` (`R-01`).
+///
+/// Preserves the canonical `default_chains()` order (`Ethereum` first) and
+/// derives `supports_eip7702` from [`rustok_core::account::delegate::supports_eip7702`].
+#[must_use]
+#[uniffi::export]
+pub fn supported_chains() -> Vec<ChainInfoDto> {
+    rustok_core::provider::default_chains()
+        .into_iter()
+        .map(|chain| ChainInfoDto {
+            supports_eip7702: rustok_core::account::delegate::supports_eip7702(chain.id),
+            chain_id: chain.id,
+            name: chain.name,
+            slug: chain.slug.to_string(),
+            native_symbol: chain.native_symbol,
+            native_decimals: chain.native_decimals,
+            explorer_url: chain.explorer_url,
+            testnet: chain.testnet,
+        })
+        .collect()
+}
 
 /// Generate a fresh 12-word BIP-39 mnemonic phrase.
 ///
@@ -197,5 +219,42 @@ mod tests {
         handle.lock_wallet().await;
         assert!(!handle.is_wallet_unlocked().await);
         assert!(handle.get_current_address().await.is_none());
+    }
+
+    /// `R-01`: `supported_chains()` returns all 7 chains with accurate `testnet`
+    /// and `supports_eip7702` (`zkSync Era` `324` = `false`, others `true`).
+    #[test]
+    fn r01_supported_chains_matches_core_matrix_and_eip7702() {
+        let chains = supported_chains();
+        let ids: Vec<u64> = chains.iter().map(|c| c.chain_id).collect();
+        assert_eq!(ids, vec![1, 42161, 8453, 10, 324, 11155111, 421614]);
+
+        let slugs: Vec<&str> = chains.iter().map(|c| c.slug.as_str()).collect();
+        assert_eq!(
+            slugs,
+            vec![
+                "ethereum",
+                "arbitrum",
+                "base",
+                "optimism",
+                "zksync",
+                "sepolia",
+                "arbitrum-sepolia",
+            ]
+        );
+
+        for chain in &chains {
+            assert_eq!(chain.native_symbol, "ETH");
+            assert_eq!(chain.native_decimals, 18);
+            assert!(chain.explorer_url.starts_with("https://"));
+            let expected_testnet = matches!(chain.chain_id, 11155111 | 421614);
+            assert_eq!(chain.testnet, expected_testnet, "chain {}", chain.chain_id);
+            let expected_7702 = chain.chain_id != 324;
+            assert_eq!(
+                chain.supports_eip7702, expected_7702,
+                "EIP-7702 matrix mismatch for chain {}",
+                chain.chain_id
+            );
+        }
     }
 }

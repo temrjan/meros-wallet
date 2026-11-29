@@ -28,5 +28,6 @@ zeroize = { version = "1", features = ["derive"] }
 tokio = { workspace = true, features = ["sync"] }
 
 [dev-dependencies]
+serde_json = { workspace = true }
 tempfile = "3"
-tokio = { workspace = true, features = ["macros", "rt"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt"] }

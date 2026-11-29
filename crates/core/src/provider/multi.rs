@@ -59,23 +59,28 @@ pub struct ChainBalance {
     pub balance: U256,
     /// Balance formatted with decimals (e.g., "1.5" ETH).
     pub formatted: String,
+    /// Whether this chain is a testnet (`!testnet` balances count toward [`UnifiedBalance::total`]).
+    pub testnet: bool,
 }
 
 /// Unified balance across all chains.
 ///
-/// **Note:** `total` is an approximate portfolio view — ETH on different
-/// chains is not fungible without bridging.
+/// **Note:** `total` sums mainnet (`!testnet`) balances only and is an
+/// approximate portfolio view — ETH on different chains is not fungible
+/// without bridging.
 #[derive(Debug, Clone, Serialize)]
 pub struct UnifiedBalance {
-    /// Approximate total across all chains (in wei). Not fungible — see struct docs.
+    /// Approximate total across mainnet chains (in wei). Not fungible — see struct docs.
     #[serde(serialize_with = "serialize_u256")]
     pub total: U256,
-    /// Approximate total formatted (e.g., "~2.5 ETH").
+    /// Approximate mainnet total formatted (e.g., `"~2.5 ETH"`).
     pub approximate_total_formatted: String,
-    /// Breakdown per chain.
+    /// Breakdown per responding chain (including testnets when configured).
     pub chains: Vec<ChainBalance>,
-    /// Chains that failed to query (non-fatal).
+    /// Human-readable error summaries for chains that failed to query (non-fatal).
     pub errors: Vec<String>,
+    /// Chain IDs whose configured RPC endpoints all failed during this query.
+    pub failed_chain_ids: Vec<u64>,
 }
 
 /// EIP-1559 gas fee estimates for a chain.
@@ -152,20 +157,25 @@ impl MultiProvider {
         let mut total = U256::ZERO;
         let mut chains = Vec::new();
         let mut errors = Vec::new();
+        let mut failed_chain_ids = Vec::new();
 
         for (chain, result) in self.chains.iter().zip(results) {
             match result {
                 Ok(balance) => {
-                    total = total.saturating_add(balance);
+                    if !chain.testnet {
+                        total = total.saturating_add(balance);
+                    }
                     chains.push(ChainBalance {
                         chain_id: chain.id,
                         chain_name: chain.name.clone(),
                         balance,
                         formatted: format_wei(balance, chain.native_decimals),
+                        testnet: chain.testnet,
                     });
                 }
                 Err(e) => {
                     tracing::warn!(chain_id = chain.id, chain = %chain.name, error = %e, "failed to fetch balance");
+                    failed_chain_ids.push(chain.id);
                     errors.push(format!("{}: {}", chain.name, e));
                 }
             }
@@ -176,6 +186,7 @@ impl MultiProvider {
             approximate_total_formatted: format!("~{} ETH", format_wei(total, 18)),
             chains,
             errors,
+            failed_chain_ids,
         }
     }
 
@@ -781,5 +792,132 @@ mod tests {
     fn primary_chain_id_none_for_empty() {
         let provider = MultiProvider::new(Vec::new());
         assert_eq!(provider.primary_chain_id(), None);
+    }
+
+    async fn spawn_mock_balance_rpc(status_line: &'static str, body: &'static str) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind mock balance RPC");
+        let addr = listener.local_addr().expect("mock balance local_addr");
+
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let _ = socket.read(&mut buf).await;
+                    let resp = format!(
+                        "HTTP/1.1 {status_line}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = socket.write_all(resp.as_bytes()).await;
+                    let _ = socket.shutdown().await;
+                });
+            }
+        });
+
+        format!("http://{addr}")
+    }
+
+    /// `R-01`: `UnifiedBalance.total` sums mainnet (`!testnet`) chains only while keeping
+    /// testnet entries in `chains` (`testnet: true`) and recording failed chains in `failed_chain_ids`.
+    #[tokio::test]
+    async fn r01_unified_balance_excludes_testnets_from_total_and_records_failed_chain_ids() {
+        let eth_rpc = spawn_mock_balance_rpc(
+            "200 OK",
+            r#"{"jsonrpc":"2.0","id":1,"result":"0x1bc16d674ec80000"}"#, // 2 ETH
+        )
+        .await;
+        let arb_rpc = spawn_mock_balance_rpc(
+            "200 OK",
+            r#"{"jsonrpc":"2.0","id":1,"result":"0xde0b6b3a7640000"}"#, // 1 ETH
+        )
+        .await;
+        let base_fail_primary =
+            spawn_mock_balance_rpc("500 Internal Server Error", r#"{"error":"rpc down"}"#).await;
+        let base_fail_fallback =
+            spawn_mock_balance_rpc("502 Bad Gateway", r#"{"error":"bad gateway"}"#).await;
+        let sepolia_rpc = spawn_mock_balance_rpc(
+            "200 OK",
+            r#"{"jsonrpc":"2.0","id":1,"result":"0x4563918244f40000"}"#, // 5 ETH
+        )
+        .await;
+
+        let provider = MultiProvider::new(vec![
+            Chain {
+                id: 1,
+                name: "Ethereum".into(),
+                rpc_urls: vec![eth_rpc],
+                explorer_url: "https://etherscan.io".into(),
+                native_symbol: "ETH".into(),
+                native_decimals: 18,
+                testnet: false,
+                slug: "ethereum",
+            },
+            Chain {
+                id: 42161,
+                name: "Arbitrum One".into(),
+                rpc_urls: vec![arb_rpc],
+                explorer_url: "https://arbiscan.io".into(),
+                native_symbol: "ETH".into(),
+                native_decimals: 18,
+                testnet: false,
+                slug: "arbitrum",
+            },
+            Chain {
+                id: 8453,
+                name: "Base".into(),
+                rpc_urls: vec![base_fail_primary, base_fail_fallback],
+                explorer_url: "https://basescan.org".into(),
+                native_symbol: "ETH".into(),
+                native_decimals: 18,
+                testnet: false,
+                slug: "base",
+            },
+            Chain {
+                id: 11155111,
+                name: "Sepolia".into(),
+                rpc_urls: vec![sepolia_rpc],
+                explorer_url: "https://sepolia.etherscan.io".into(),
+                native_symbol: "ETH".into(),
+                native_decimals: 18,
+                testnet: true,
+                slug: "sepolia",
+            },
+        ]);
+
+        let wallet = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+            .parse::<Address>()
+            .expect("valid address");
+        let unified = provider.unified_balance(wallet).await;
+
+        assert_eq!(
+            unified.total,
+            U256::from(3_000_000_000_000_000_000u128),
+            "mainnet total must sum Ethereum (2 ETH) + Arbitrum (1 ETH) and exclude Sepolia (5 ETH)"
+        );
+        assert_eq!(unified.approximate_total_formatted, "~3 ETH");
+        assert_eq!(unified.failed_chain_ids, vec![8453]);
+        assert_eq!(unified.errors.len(), 1);
+        assert!(unified.errors[0].contains("Base"));
+
+        assert_eq!(unified.chains.len(), 3);
+        let eth = unified
+            .chains
+            .iter()
+            .find(|c| c.chain_id == 1)
+            .expect("Ethereum present");
+        assert!(!eth.testnet);
+        assert_eq!(eth.formatted, "2");
+
+        let sepolia = unified
+            .chains
+            .iter()
+            .find(|c| c.chain_id == 11155111)
+            .expect("Sepolia retained in chains breakdown");
+        assert!(sepolia.testnet);
+        assert_eq!(sepolia.balance, U256::from(5_000_000_000_000_000_000u128));
+        assert_eq!(sepolia.formatted, "5");
     }
 }
