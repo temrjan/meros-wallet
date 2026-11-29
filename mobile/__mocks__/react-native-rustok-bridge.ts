@@ -24,6 +24,7 @@ const FAKE_BALANCE = {
   approximateTotalFormatted: '~0 ETH',
   chains: [],
   errors: [],
+  failedChainIds: [],
 };
 
 // Mirrors the real `enum ActionDto` shape from the uniffi-generated
@@ -174,7 +175,81 @@ export const analyzeTransaction = jest.fn().mockReturnValue({
   description: 'No issues found',
 });
 
+export const supportedChains = jest.fn().mockReturnValue([
+  {
+    chainId: 1n,
+    name: 'Ethereum',
+    slug: 'ethereum',
+    nativeSymbol: 'ETH',
+    nativeDecimals: 18,
+    explorerUrl: 'https://etherscan.io',
+    testnet: false,
+    supportsEip7702: true,
+  },
+  {
+    chainId: 42161n,
+    name: 'Arbitrum One',
+    slug: 'arbitrum',
+    nativeSymbol: 'ETH',
+    nativeDecimals: 18,
+    explorerUrl: 'https://arbiscan.io',
+    testnet: false,
+    supportsEip7702: true,
+  },
+  {
+    chainId: 8453n,
+    name: 'Base',
+    slug: 'base',
+    nativeSymbol: 'ETH',
+    nativeDecimals: 18,
+    explorerUrl: 'https://basescan.org',
+    testnet: false,
+    supportsEip7702: true,
+  },
+  {
+    chainId: 10n,
+    name: 'Optimism',
+    slug: 'optimism',
+    nativeSymbol: 'ETH',
+    nativeDecimals: 18,
+    explorerUrl: 'https://optimistic.etherscan.io',
+    testnet: false,
+    supportsEip7702: true,
+  },
+  {
+    chainId: 324n,
+    name: 'zkSync Era',
+    slug: 'zksync',
+    nativeSymbol: 'ETH',
+    nativeDecimals: 18,
+    explorerUrl: 'https://explorer.zksync.io',
+    testnet: false,
+    supportsEip7702: false,
+  },
+  {
+    chainId: 11155111n,
+    name: 'Sepolia',
+    slug: 'sepolia',
+    nativeSymbol: 'ETH',
+    nativeDecimals: 18,
+    explorerUrl: 'https://sepolia.etherscan.io',
+    testnet: true,
+    supportsEip7702: true,
+  },
+  {
+    chainId: 421614n,
+    name: 'Arbitrum Sepolia',
+    slug: 'arbitrum-sepolia',
+    nativeSymbol: 'ETH',
+    nativeDecimals: 18,
+    explorerUrl: 'https://sepolia.arbiscan.io',
+    testnet: true,
+    supportsEip7702: true,
+  },
+]);
+
 // Type-only exports erased at runtime — `unknown` keeps `import type`
 // sites compiling. Do not narrow unless a test depends on the shape.
 export type UnifiedBalance = unknown;
+export type ChainInfoDto = unknown;
 export type SwapQuoteParams = unknown;

@@ -30,15 +30,18 @@ const sampleBalance = {
       chainName: 'Ethereum',
       balanceWei: '2000000000000000000',
       balanceFormatted: '2.0 ETH',
+      testnet: false,
     },
     {
       chainId: 42161n,
       chainName: 'Arbitrum One',
       balanceWei: '500000000000000000',
       balanceFormatted: '0.5 ETH',
+      testnet: false,
     },
   ],
   errors: [],
+  failedChainIds: [],
 };
 
 const refresh = jest.fn(() => Promise.resolve());

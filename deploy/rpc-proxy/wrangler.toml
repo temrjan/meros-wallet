@@ -10,4 +10,9 @@ workers_dev = true
 # Cloudflare creates the DNS record automatically. No manual A record needed.
 
 [observability]
-enabled = true
+enabled = false
+
+[observability.logs]
+enabled = false
+persist = false
+invocation_logs = false

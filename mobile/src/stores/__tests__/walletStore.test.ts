@@ -32,6 +32,7 @@ const FAKE_BALANCE = {
   approximateTotalFormatted: '~0 ETH',
   chains: [],
   errors: [],
+  failedChainIds: [],
 };
 
 describe('walletStore', () => {
