@@ -3,14 +3,18 @@
 //! Supports all chains with public Blockscout instances (Ethereum, Arbitrum One,
 //! Base, Optimism, zkSync Era, Sepolia).
 
+use std::collections::HashMap;
+
 use alloy_primitives::Address;
 use rustok_types::{TransactionDto, TransactionHistoryDto};
 
-use crate::provider::{Chain, format_wei};
+use crate::provider::{Chain, default_proxy_base, format_wei};
 
 /// Etherscan-compatible API client for transaction history.
 pub struct ExplorerClient {
     http: reqwest::Client,
+    direct_urls: HashMap<u64, String>,
+    proxy_base: Option<String>,
 }
 
 /// Raw transaction from Etherscan API response.
@@ -96,19 +100,70 @@ fn direction(from: &str, to: &str, wallet: &str) -> &'static str {
     }
 }
 
+/// Default direct Blockscout API base URLs by chain ID.
+fn default_direct_urls() -> HashMap<u64, String> {
+    [1_u64, 42161, 8453, 10, 324, 11155111]
+        .into_iter()
+        .filter_map(|id| api_url(id).map(|url| (id, url.to_string())))
+        .collect()
+}
+
 impl ExplorerClient {
-    /// Create a new explorer client with sensible timeouts.
+    /// Create a new explorer client querying Blockscout hosts directly.
     #[must_use]
     pub fn new() -> Self {
         Self {
             http: crate::http::build_http_client(),
+            direct_urls: default_direct_urls(),
+            proxy_base: None,
+        }
+    }
+
+    /// Create an explorer client routing requests through the default Cloudflare Worker proxy (`R-03`).
+    #[must_use]
+    pub fn proxy() -> Self {
+        Self::with_proxy_base(default_proxy_base())
+    }
+
+    /// Create an explorer client routing requests through `{proxy_base}/explorer/{slug}/api`.
+    #[must_use]
+    pub fn with_proxy_base(proxy_base: impl Into<String>) -> Self {
+        Self {
+            http: crate::http::build_http_client(),
+            direct_urls: default_direct_urls(),
+            proxy_base: Some(proxy_base.into()),
+        }
+    }
+
+    /// Create an explorer client with explicit direct base URLs and optional proxy base.
+    #[must_use]
+    pub fn with_endpoints(direct_urls: HashMap<u64, String>, proxy_base: Option<String>) -> Self {
+        Self {
+            http: crate::http::build_http_client(),
+            direct_urls,
+            proxy_base,
+        }
+    }
+
+    /// Resolve the effective API base URL for `chain`, or `None` when the chain
+    /// has no configured explorer endpoint (such as Arbitrum Sepolia `421614`).
+    fn resolve_api_url(&self, chain: &Chain) -> Option<String> {
+        let direct = self.direct_urls.get(&chain.id)?;
+        match &self.proxy_base {
+            Some(base) => Some(format!(
+                "{}/explorer/{}/api",
+                base.trim_end_matches('/'),
+                chain.slug
+            )),
+            None => Some(direct.clone()),
         }
     }
 
     /// Fetch transaction history for an address across all supported chains.
     ///
-    /// Queries chains in parallel. Failed chains are reported in `errors`
-    /// but don't prevent successful chains from returning.
+    /// Queries chains in parallel, retaining up to `limit` entries **per chain**
+    /// sorted newest-first across all chains (`R-02`). Failed chains are reported
+    /// in `errors` without preventing healthy chains from returning.
     pub async fn fetch_history(
         &self,
         address: Address,
@@ -119,7 +174,7 @@ impl ExplorerClient {
 
         let futures: Vec<_> = chains
             .iter()
-            .filter(|c| api_url(c.id).is_some())
+            .filter(|c| self.resolve_api_url(c).is_some())
             .map(|chain| self.fetch_chain_transactions(chain, &wallet_str, limit))
             .collect();
 
@@ -138,11 +193,9 @@ impl ExplorerClient {
             }
         }
 
-        // Sort by timestamp descending (most recent first).
+        // Sort by timestamp descending (most recent first) across all chains;
+        // per-chain cap (`limit`) is already applied inside `fetch_chain_transactions` (`R-02`).
         all_txs.sort_by_key(|tx| std::cmp::Reverse(tx.timestamp));
-
-        // Limit total results.
-        all_txs.truncate(limit as usize);
 
         TransactionHistoryDto {
             transactions: all_txs,
@@ -157,8 +210,9 @@ impl ExplorerClient {
         wallet: &str,
         limit: u32,
     ) -> Result<Vec<TransactionDto>, String> {
-        let base_url =
-            api_url(chain.id).ok_or_else(|| format!("{}: no API support", chain.name))?;
+        let base_url = self
+            .resolve_api_url(chain)
+            .ok_or_else(|| format!("{}: no API support", chain.name))?;
 
         let url = format!(
             "{base_url}?module=account&action=txlist&address={wallet}&sort=desc&page=1&offset={limit}"
@@ -188,10 +242,12 @@ impl ExplorerClient {
         let raw_txs: Vec<EtherscanTx> = serde_json::from_value(envelope.result)
             .map_err(|e| format!("{}: parse txlist: {e}", chain.name))?;
 
-        let txs = raw_txs
+        let mut txs: Vec<TransactionDto> = raw_txs
             .into_iter()
             .map(|tx| self.raw_to_dto(tx, chain, wallet))
             .collect();
+        txs.sort_by_key(|tx| std::cmp::Reverse(tx.timestamp));
+        txs.truncate(limit as usize);
 
         Ok(txs)
     }
@@ -314,5 +370,264 @@ mod tests {
     #[test]
     fn direction_self_transfer() {
         assert_eq!(direction("0xAAA", "0xaaa", "0xAAA"), "self");
+    }
+
+    fn sample_chain(id: u64, name: &str, slug: &'static str, testnet: bool) -> Chain {
+        Chain {
+            id,
+            name: name.into(),
+            rpc_urls: vec![],
+            explorer_url: format!("https://explorer.example/{slug}"),
+            native_symbol: "ETH".into(),
+            native_decimals: 18,
+            testnet,
+            slug,
+        }
+    }
+
+    fn build_txlist_envelope(prefix: &str, timestamps: &[u64]) -> String {
+        let items: Vec<serde_json::Value> = timestamps
+            .iter()
+            .enumerate()
+            .map(|(idx, ts)| {
+                serde_json::json!({
+                    "hash": format!("0x{prefix}{idx:04x}"),
+                    "blockNumber": "100",
+                    "timeStamp": ts.to_string(),
+                    "from": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+                    "to": "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+                    "value": "1000000000000000000",
+                    "isError": "0"
+                })
+            })
+            .collect();
+        serde_json::json!({
+            "status": "1",
+            "message": "OK",
+            "result": items,
+        })
+        .to_string()
+    }
+
+    async fn spawn_mock_explorer_server(
+        routes: std::sync::Arc<HashMap<String, String>>,
+    ) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind mock explorer");
+        let addr = listener.local_addr().expect("mock explorer local_addr");
+        let recorded = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let recorded_clone = std::sync::Arc::clone(&recorded);
+
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let routes = std::sync::Arc::clone(&routes);
+                let recorded = std::sync::Arc::clone(&recorded_clone);
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let n = socket.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let target = req
+                        .lines()
+                        .next()
+                        .and_then(|line| line.split_whitespace().nth(1))
+                        .unwrap_or("")
+                        .to_string();
+                    recorded.lock().expect("recorded lock").push(target.clone());
+
+                    let path = target.split('?').next().unwrap_or("");
+                    let (status_line, body) = match routes.get(path) {
+                        Some(body) => ("200 OK", body.clone()),
+                        None => ("404 Not Found", r#"{"error":"not found"}"#.to_string()),
+                    };
+                    let resp = format!(
+                        "HTTP/1.1 {status_line}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = socket.write_all(resp.as_bytes()).await;
+                    let _ = socket.shutdown().await;
+                });
+            }
+        });
+
+        (format!("http://{addr}"), recorded)
+    }
+
+    /// `R-02`: 15 entries on chain A and 15 entries on chain B both survive (30 total,
+    /// sorted newest-first), while a single chain returning 25 entries is capped at 20.
+    #[tokio::test]
+    async fn r02_fetch_history_retains_per_chain_window_without_global_truncation() {
+        let eth_ts: Vec<u64> = (0..15).map(|i| 1_000 + i * 2).collect();
+        let base_ts: Vec<u64> = (0..15).map(|i| 1_001 + i * 2).collect();
+        let over_limit_ts: Vec<u64> = (1..=25).collect();
+
+        let mut map = HashMap::new();
+        map.insert("/eth/api".into(), build_txlist_envelope("ee", &eth_ts));
+        map.insert("/base/api".into(), build_txlist_envelope("bb", &base_ts));
+        map.insert(
+            "/arb/api".into(),
+            build_txlist_envelope("aa", &over_limit_ts),
+        );
+        let (host, _) = spawn_mock_explorer_server(std::sync::Arc::new(map)).await;
+
+        let mut direct_urls = HashMap::new();
+        direct_urls.insert(1, format!("{host}/eth/api"));
+        direct_urls.insert(8453, format!("{host}/base/api"));
+        direct_urls.insert(42161, format!("{host}/arb/api"));
+        let client = ExplorerClient::with_endpoints(direct_urls, None);
+
+        let wallet: Address = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+            .parse()
+            .expect("valid address");
+        let two_chains = vec![
+            sample_chain(1, "Ethereum", "ethereum", false),
+            sample_chain(8453, "Base", "base", false),
+        ];
+
+        let history = client.fetch_history(wallet, &two_chains, 20).await;
+        assert!(history.errors.is_empty());
+        assert_eq!(
+            history.transactions.len(),
+            30,
+            "15 Ethereum + 15 Base transactions must not be truncated to 20"
+        );
+        assert_eq!(
+            history
+                .transactions
+                .iter()
+                .filter(|tx| tx.chain_id == 1)
+                .count(),
+            15
+        );
+        assert_eq!(
+            history
+                .transactions
+                .iter()
+                .filter(|tx| tx.chain_id == 8453)
+                .count(),
+            15
+        );
+        assert!(
+            history
+                .transactions
+                .windows(2)
+                .all(|pair| pair[0].timestamp >= pair[1].timestamp),
+            "merged cross-chain transactions must be sorted newest-first"
+        );
+
+        let single_chain = vec![sample_chain(42161, "Arbitrum One", "arbitrum", false)];
+        let single_history = client.fetch_history(wallet, &single_chain, 20).await;
+        assert!(single_history.errors.is_empty());
+        assert_eq!(single_history.transactions.len(), 20);
+        assert_eq!(single_history.transactions.first().unwrap().timestamp, 25);
+        assert_eq!(single_history.transactions.last().unwrap().timestamp, 6);
+    }
+
+    /// `R-03`: direct mode hits direct Blockscout URLs, proxy mode hits
+    /// `/explorer/{slug}/api?module=account&action=txlist...`, and `421614` makes `0` HTTP requests.
+    #[tokio::test]
+    async fn r03_fetch_history_switches_direct_vs_proxy_url_and_skips_421614() {
+        let mut direct_routes = HashMap::new();
+        direct_routes.insert(
+            "/direct/eth/api".into(),
+            build_txlist_envelope("dd", &[500]),
+        );
+        direct_routes.insert(
+            "/direct/sep/api".into(),
+            build_txlist_envelope("ds", &[600]),
+        );
+        let (direct_host, direct_hits) =
+            spawn_mock_explorer_server(std::sync::Arc::new(direct_routes)).await;
+
+        let mut proxy_routes = HashMap::new();
+        proxy_routes.insert(
+            "/explorer/ethereum/api".into(),
+            build_txlist_envelope("pe", &[700]),
+        );
+        proxy_routes.insert(
+            "/explorer/sepolia/api".into(),
+            build_txlist_envelope("ps", &[800]),
+        );
+        let (proxy_host, proxy_hits) =
+            spawn_mock_explorer_server(std::sync::Arc::new(proxy_routes)).await;
+
+        let mut direct_urls = HashMap::new();
+        direct_urls.insert(1, format!("{direct_host}/direct/eth/api"));
+        direct_urls.insert(11155111, format!("{direct_host}/direct/sep/api"));
+
+        let chains = vec![
+            sample_chain(1, "Ethereum", "ethereum", false),
+            sample_chain(11155111, "Sepolia", "sepolia", true),
+            sample_chain(421614, "Arbitrum Sepolia", "arbitrum-sepolia", true),
+        ];
+        let wallet: Address = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+            .parse()
+            .expect("valid address");
+
+        // 1. Direct mode (`proxy_enabled = false`)
+        let direct_client = ExplorerClient::with_endpoints(direct_urls.clone(), None);
+        let direct_dto = direct_client.fetch_history(wallet, &chains, 20).await;
+        assert!(direct_dto.errors.is_empty());
+        assert_eq!(direct_dto.transactions.len(), 2);
+        {
+            let d_reqs = direct_hits.lock().expect("direct lock");
+            assert_eq!(d_reqs.len(), 2);
+            assert!(
+                d_reqs.iter().any(|r| r.starts_with(
+                    "/direct/eth/api?module=account&action=txlist&address=0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266&sort=desc&page=1&offset=20"
+                ))
+            );
+            assert!(
+                d_reqs.iter().any(|r| r.starts_with(
+                    "/direct/sep/api?module=account&action=txlist&address=0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266&sort=desc&page=1&offset=20"
+                ))
+            );
+            assert!(proxy_hits.lock().expect("proxy lock").is_empty());
+        }
+
+        // 2. Proxy mode (`proxy_enabled = true`)
+        let proxy_client =
+            ExplorerClient::with_endpoints(direct_urls, Some(format!("{proxy_host}/")));
+        let proxy_dto = proxy_client.fetch_history(wallet, &chains, 20).await;
+        assert!(proxy_dto.errors.is_empty());
+        assert_eq!(proxy_dto.transactions.len(), 2);
+        {
+            let p_reqs = proxy_hits.lock().expect("proxy lock");
+            assert_eq!(p_reqs.len(), 2);
+            assert!(
+                p_reqs.iter().any(|r| r.starts_with(
+                    "/explorer/ethereum/api?module=account&action=txlist&address=0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266&sort=desc&page=1&offset=20"
+                ))
+            );
+            assert!(
+                p_reqs.iter().any(|r| r.starts_with(
+                    "/explorer/sepolia/api?module=account&action=txlist&address=0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266&sort=desc&page=1&offset=20"
+                ))
+            );
+            // Direct server received zero additional requests, and 421614 made zero requests.
+            assert_eq!(direct_hits.lock().expect("direct lock").len(), 2);
+        }
+
+        // 3. Default proxy constructor resolves `https://rpc.rustokwallet.com/explorer/{slug}/api`
+        //    for supported chains and `None` for Arbitrum Sepolia (421614).
+        let default_proxy = ExplorerClient::proxy();
+        assert_eq!(
+            default_proxy
+                .resolve_api_url(&sample_chain(1, "Ethereum", "ethereum", false))
+                .as_deref(),
+            Some("https://rpc.rustokwallet.com/explorer/ethereum/api")
+        );
+        assert!(
+            default_proxy
+                .resolve_api_url(&sample_chain(
+                    421614,
+                    "Arbitrum Sepolia",
+                    "arbitrum-sepolia",
+                    true
+                ))
+                .is_none()
+        );
     }
 }

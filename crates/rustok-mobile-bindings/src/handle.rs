@@ -8,7 +8,6 @@
 //! diagnostic context for the FFI return).
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use alloy_network::TransactionBuilder;
 use alloy_primitives::keccak256;
@@ -33,13 +32,27 @@ use crate::types::{
     WalletInfo, parse_address, parse_b256, parse_bytes, parse_hex_bytes, parse_u256,
 };
 
+#[cfg(test)]
+#[derive(Clone)]
+struct TestRoutingEndpoints {
+    direct: (Arc<MultiProvider>, Arc<ExplorerClient>),
+    proxy: (Arc<MultiProvider>, Arc<ExplorerClient>),
+}
+
+struct RoutingState {
+    provider: Arc<MultiProvider>,
+    explorer: Arc<ExplorerClient>,
+    proxy_enabled: bool,
+    #[cfg(test)]
+    test_endpoints: Option<TestRoutingEndpoints>,
+}
+
 /// Mobile FFI facade. One instance per app session.
 #[derive(uniffi::Object)]
 pub struct WalletHandle {
     wallet: Arc<WalletService>,
-    provider: std::sync::RwLock<Arc<MultiProvider>>,
+    routing: std::sync::RwLock<RoutingState>,
     swap_provider: Arc<ZeroXProvider>,
-    explorer: Arc<ExplorerClient>,
     /// Local SQLite journal of account operations (`<data_dir>/journal.db`).
     journal: Journal,
     /// Serializes every broadcast path (`execute_operation`,
@@ -51,7 +64,6 @@ pub struct WalletHandle {
     /// window (a) stays open until the `send.rs`/`sign.rs` absorption
     /// (PR-4) — documented in `Executor::execute`.
     op_lock: tokio::sync::Mutex<()>,
-    proxy_enabled: AtomicBool,
 }
 
 /// Internal helpers — NOT exported over FFI (kept out of the
@@ -60,7 +72,41 @@ impl WalletHandle {
     /// Clone the current `Arc<MultiProvider>` (swapped atomically by
     /// `set_proxy_enabled`).
     fn provider_arc(&self) -> Arc<MultiProvider> {
-        self.provider.read().expect("poisoned").clone()
+        Arc::clone(&self.routing.read().expect("poisoned").provider)
+    }
+
+    /// Snapshot both `MultiProvider` and `ExplorerClient` atomically so
+    /// `get_transaction_history` observes a consistent `proxy_enabled` pair.
+    fn routing_pair(&self) -> (Arc<MultiProvider>, Arc<ExplorerClient>) {
+        let guard = self.routing.read().expect("poisoned");
+        (Arc::clone(&guard.provider), Arc::clone(&guard.explorer))
+    }
+
+    #[cfg(test)]
+    fn new_with_test_routing(
+        data_dir: String,
+        direct: (Arc<MultiProvider>, Arc<ExplorerClient>),
+        proxy: (Arc<MultiProvider>, Arc<ExplorerClient>),
+    ) -> Result<Arc<Self>, BindingsError> {
+        std::fs::create_dir_all(&data_dir).map_err(|_| BindingsError::Wallet {
+            kind: WalletErrorKind::Storage,
+        })?;
+        let journal = Journal::open(std::path::Path::new(&data_dir).join("journal.db"))
+            .map_err(BindingsError::from)?;
+        let wallet = Arc::new(WalletService::new(data_dir));
+        let swap_provider = Arc::new(ZeroXProvider::new(build_http_client()));
+        Ok(Arc::new(Self {
+            wallet,
+            routing: std::sync::RwLock::new(RoutingState {
+                provider: Arc::clone(&direct.0),
+                explorer: Arc::clone(&direct.1),
+                proxy_enabled: false,
+                test_endpoints: Some(TestRoutingEndpoints { direct, proxy }),
+            }),
+            swap_provider,
+            journal,
+            op_lock: tokio::sync::Mutex::new(()),
+        }))
     }
 
     /// Current signer or [`BindingsError::Wallet`] `NotUnlocked`.
@@ -115,12 +161,16 @@ impl WalletHandle {
         let explorer = Arc::new(ExplorerClient::new());
         Ok(Arc::new(Self {
             wallet,
-            provider: std::sync::RwLock::new(provider),
+            routing: std::sync::RwLock::new(RoutingState {
+                provider,
+                explorer,
+                proxy_enabled: false,
+                #[cfg(test)]
+                test_endpoints: None,
+            }),
             swap_provider,
-            explorer,
             journal,
             op_lock: tokio::sync::Mutex::new(()),
-            proxy_enabled: AtomicBool::new(false),
         }))
     }
 
@@ -276,7 +326,7 @@ impl WalletHandle {
     ///
     /// [`BindingsError::Wallet`] with `NotUnlocked` if locked.
     pub async fn get_wallet_balance(&self) -> Result<crate::types::UnifiedBalance, BindingsError> {
-        let provider = self.provider.read().expect("poisoned").clone();
+        let provider = self.provider_arc();
         let balance = self
             .wallet
             .balance(provider.as_ref())
@@ -301,34 +351,66 @@ impl WalletHandle {
     /// Primary chain id (fallback for send when no preferred chain set).
     /// `None` if no chains configured.
     pub async fn get_primary_chain_id(&self) -> Option<u64> {
-        self.provider
-            .read()
-            .expect("poisoned")
-            .clone()
-            .primary_chain_id()
+        self.provider_arc().primary_chain_id()
     }
 
-    /// Toggle RPC proxy routing (Cloudflare Worker) on or off.
-    /// Replaces the internal [`MultiProvider`] atomically; in-flight
-    /// calls continue on the old provider instance.
+    /// Toggle RPC and Blockscout explorer proxy routing (Cloudflare Worker) on or off (`R-03`).
+    /// Replaces the internal [`MultiProvider`] and [`ExplorerClient`] atomically;
+    /// in-flight calls continue on the previous instances.
     pub async fn set_proxy_enabled(&self, enabled: bool) {
-        let current = self.proxy_enabled.load(Ordering::Relaxed);
-        if current == enabled {
+        #[cfg(test)]
+        let custom = {
+            let guard = self.routing.read().expect("poisoned");
+            if guard.proxy_enabled == enabled {
+                return;
+            }
+            guard.test_endpoints.clone()
+        };
+        #[cfg(not(test))]
+        if self.routing.read().expect("poisoned").proxy_enabled == enabled {
             return;
         }
-        let new_provider = if enabled {
-            Arc::new(MultiProvider::proxy_chains())
+
+        #[cfg(test)]
+        let (new_provider, new_explorer) = if let Some(endpoints) = custom {
+            if enabled {
+                endpoints.proxy
+            } else {
+                endpoints.direct
+            }
+        } else if enabled {
+            (
+                Arc::new(MultiProvider::proxy_chains()),
+                Arc::new(ExplorerClient::proxy()),
+            )
         } else {
-            Arc::new(MultiProvider::default_chains())
+            (
+                Arc::new(MultiProvider::default_chains()),
+                Arc::new(ExplorerClient::new()),
+            )
         };
-        let mut guard = self.provider.write().expect("poisoned");
-        *guard = new_provider;
-        self.proxy_enabled.store(enabled, Ordering::Relaxed);
+        #[cfg(not(test))]
+        let (new_provider, new_explorer) = if enabled {
+            (
+                Arc::new(MultiProvider::proxy_chains()),
+                Arc::new(ExplorerClient::proxy()),
+            )
+        } else {
+            (
+                Arc::new(MultiProvider::default_chains()),
+                Arc::new(ExplorerClient::new()),
+            )
+        };
+
+        let mut guard = self.routing.write().expect("poisoned");
+        guard.provider = new_provider;
+        guard.explorer = new_explorer;
+        guard.proxy_enabled = enabled;
     }
 
-    /// Whether RPC proxy routing is currently enabled.
+    /// Whether RPC and explorer proxy routing is currently enabled.
     pub async fn is_proxy_enabled(&self) -> bool {
-        self.proxy_enabled.load(Ordering::Relaxed)
+        self.routing.read().expect("poisoned").proxy_enabled
     }
 
     // ─── Native send (preview + execute) ────────────────────────
@@ -348,7 +430,7 @@ impl WalletHandle {
     ) -> Result<SendPreview, BindingsError> {
         let to_addr = parse_address(&to)?;
         let amount = parse_u256(&amount_wei)?;
-        let provider = self.provider.read().expect("poisoned").clone();
+        let provider = self.provider_arc();
         let preview = self
             .wallet
             .preview_send(provider.as_ref(), to_addr, amount)
@@ -371,7 +453,7 @@ impl WalletHandle {
         let _permit = self.op_lock.lock().await;
         let to_addr = parse_address(&to)?;
         let amount = parse_u256(&amount_wei)?;
-        let provider = self.provider.read().expect("poisoned").clone();
+        let provider = self.provider_arc();
         let result = self
             .wallet
             .execute_send(provider.as_ref(), to_addr, amount)
@@ -412,7 +494,7 @@ impl WalletHandle {
             .with_value(parse_u256(&value)?)
             .with_input(parse_bytes(&data)?)
             .with_chain_id(chain_id);
-        let provider = self.provider.read().expect("poisoned").clone();
+        let provider = self.provider_arc();
         let preview = sign::preview_transaction(provider.as_ref(), &tx, from, chain_id)
             .await
             .map_err(BindingsError::from)?;
@@ -445,7 +527,7 @@ impl WalletHandle {
             .with_value(parse_u256(&value)?)
             .with_input(parse_bytes(&data)?)
             .with_chain_id(chain_id);
-        let provider = self.provider.read().expect("poisoned").clone();
+        let provider = self.provider_arc();
         let hash =
             sign::sign_and_send_transaction_with_signer(&signer, provider.as_ref(), tx, chain_id)
                 .await
@@ -555,7 +637,7 @@ impl WalletHandle {
     /// [`BindingsError::Swap`] / [`BindingsError::Rpc`] for preview failure.
     pub async fn preview_swap(&self, quote: SwapQuote) -> Result<SwapPreview, BindingsError> {
         let core_quote = quote.into_core()?;
-        let provider = self.provider.read().expect("poisoned").clone();
+        let provider = self.provider_arc();
         let preview = swap::preview_swap(provider.as_ref(), &core_quote)
             .await
             .map_err(BindingsError::from)?;
@@ -581,7 +663,7 @@ impl WalletHandle {
             })?;
         let tx = swap::quote_to_transaction(&core_quote, signer.address())
             .map_err(BindingsError::from)?;
-        let provider = self.provider.read().expect("poisoned").clone();
+        let provider = self.provider_arc();
         let hash = sign::sign_and_send_transaction_with_signer(
             &signer,
             provider.as_ref(),
@@ -731,7 +813,7 @@ impl WalletHandle {
     pub async fn get_transaction_history(&self) -> Result<TransactionHistory, BindingsError> {
         const LIMIT: u32 = 20;
         let addr = self.require_address().await?;
-        let provider = self.provider_arc();
+        let (provider, explorer) = self.routing_pair();
         let exec = Executor::new(provider.as_ref(), &self.journal);
         // Reconcile broadcast-but-unconfirmed journal entries against on-chain
         // receipts concurrently with the explorer fetch so newly mined transfers
@@ -742,7 +824,7 @@ impl WalletHandle {
         };
         let (_, dto) = tokio::join!(
             reconcile,
-            self.explorer.fetch_history(addr, provider.chains(), LIMIT),
+            explorer.fetch_history(addr, provider.chains(), LIMIT),
         );
 
         let mut merged = Vec::new();
@@ -756,8 +838,9 @@ impl WalletHandle {
                 .collect();
             merged.extend(history::merge_history(&ops, &explorer_txs, chain, LIMIT));
         }
+        // Sort newest-first across all chains; each chain is already capped at
+        // `LIMIT` inside `history::merge_history` (`R-02` — no global truncate).
         merged.sort_by_key(|tx| std::cmp::Reverse(tx.timestamp));
-        merged.truncate(LIMIT as usize);
 
         Ok(TransactionHistory {
             transactions: merged
@@ -797,4 +880,344 @@ pub fn analyze_transaction(
     let parsed = txguard::parser::parse(to_addr, &calldata, value_u)?;
     let engine = txguard::rules::RulesEngine::default();
     Ok(engine.analyze(&parsed).into())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
+
+    use alloy_primitives::{Bytes, U256};
+    use rustok_core::account::{Call, SubmissionPath};
+    use rustok_core::provider::Chain;
+
+    use super::*;
+
+    fn test_chain(
+        id: u64,
+        name: &str,
+        slug: &'static str,
+        rpc_url: String,
+        testnet: bool,
+    ) -> Chain {
+        Chain {
+            id,
+            name: name.into(),
+            rpc_urls: vec![rpc_url],
+            explorer_url: format!("https://explorer.example/{slug}"),
+            native_symbol: "ETH".into(),
+            native_decimals: 18,
+            testnet,
+            slug,
+        }
+    }
+
+    fn txlist_json(prefix: &str, timestamps: &[u64], wallet: &str) -> String {
+        let items: Vec<serde_json::Value> = timestamps
+            .iter()
+            .enumerate()
+            .map(|(idx, ts)| {
+                serde_json::json!({
+                    "hash": format!("0x{prefix}{idx:04x}"),
+                    "blockNumber": "200",
+                    "timeStamp": ts.to_string(),
+                    "from": wallet,
+                    "to": "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+                    "value": "500000000000000000",
+                    "isError": "0"
+                })
+            })
+            .collect();
+        serde_json::json!({
+            "status": "1",
+            "message": "OK",
+            "result": items,
+        })
+        .to_string()
+    }
+
+    async fn spawn_http_mock(
+        routes: Arc<HashMap<String, (&'static str, String)>>,
+    ) -> (String, Arc<Mutex<Vec<String>>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind mock server");
+        let addr = listener.local_addr().expect("mock local_addr");
+        let hits = Arc::new(Mutex::new(Vec::new()));
+        let hits_clone = Arc::clone(&hits);
+
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let routes = Arc::clone(&routes);
+                let hits = Arc::clone(&hits_clone);
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let n = socket.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let target = req
+                        .lines()
+                        .next()
+                        .and_then(|line| line.split_whitespace().nth(1))
+                        .unwrap_or("")
+                        .to_string();
+                    hits.lock().expect("hits lock").push(target.clone());
+
+                    let path = target.split('?').next().unwrap_or("");
+                    let (status_line, body) = routes
+                        .get(path)
+                        .cloned()
+                        .unwrap_or(("404 Not Found", r#"{"error":"not found"}"#.to_string()));
+                    let resp = format!(
+                        "HTTP/1.1 {status_line}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = socket.write_all(resp.as_bytes()).await;
+                    let _ = socket.shutdown().await;
+                });
+            }
+        });
+
+        (format!("http://{addr}"), hits)
+    }
+
+    /// `R-01`, `R-02`, `R-03` + `Slice 1` user path through `WalletHandle`:
+    /// - `get_wallet_balance` sums mainnet (`!testnet`) only, marks `testnet` on `ChainBalance`,
+    ///   and records `failed_chain_ids`;
+    /// - `get_transaction_history` keeps >20 merged entries across chains (`15 + 15 + 1 = 31`
+    ///   sorted newest-first) including local `journal.db` entries on `Arbitrum Sepolia` (`421614`);
+    /// - `set_proxy_enabled(true)` switches explorer queries from direct hosts to
+    ///   `{proxy_base}/explorer/{slug}/api` while making `0` explorer HTTP calls for `421614`.
+    #[tokio::test]
+    async fn r01_r02_r03_wallet_handle_balance_history_window_and_proxy_switch() {
+        let dir = tempfile::tempdir().expect("tempdir");
+
+        // Pre-create wallet to obtain its deterministic address for explorer fixtures.
+        let seed_wallet = WalletService::new(dir.path().to_string_lossy().into_owned());
+        let wallet_addr_str = seed_wallet
+            .create_wallet(Zeroizing::new("test-password-123".into()))
+            .await
+            .expect("create seed wallet");
+        let wallet_addr = parse_address(&wallet_addr_str).expect("parse wallet address");
+        seed_wallet.lock().await;
+
+        // RPC server: Ethereum = 2 ETH, Base = 500, Sepolia = 5 ETH, Arbitrum Sepolia = 1 ETH.
+        let mut rpc_routes = HashMap::new();
+        rpc_routes.insert(
+            "/rpc/eth".into(),
+            (
+                "200 OK",
+                r#"{"jsonrpc":"2.0","id":1,"result":"0x1bc16d674ec80000"}"#.into(),
+            ),
+        );
+        rpc_routes.insert(
+            "/rpc/base".into(),
+            ("500 Internal Server Error", r#"{"error":"down"}"#.into()),
+        );
+        rpc_routes.insert(
+            "/rpc/sep".into(),
+            (
+                "200 OK",
+                r#"{"jsonrpc":"2.0","id":1,"result":"0x4563918244f40000"}"#.into(),
+            ),
+        );
+        rpc_routes.insert(
+            "/rpc/arb-sep".into(),
+            (
+                "200 OK",
+                r#"{"jsonrpc":"2.0","id":1,"result":"0xde0b6b3a7640000"}"#.into(),
+            ),
+        );
+        let (rpc_host, _) = spawn_http_mock(Arc::new(rpc_routes)).await;
+
+        let chains = vec![
+            test_chain(
+                1,
+                "Ethereum",
+                "ethereum",
+                format!("{rpc_host}/rpc/eth"),
+                false,
+            ),
+            test_chain(8453, "Base", "base", format!("{rpc_host}/rpc/base"), false),
+            test_chain(
+                11155111,
+                "Sepolia",
+                "sepolia",
+                format!("{rpc_host}/rpc/sep"),
+                true,
+            ),
+            test_chain(
+                421614,
+                "Arbitrum Sepolia",
+                "arbitrum-sepolia",
+                format!("{rpc_host}/rpc/arb-sep"),
+                true,
+            ),
+        ];
+
+        let eth_ts: Vec<u64> = (0..15).map(|i| 10_000 + i * 2).collect();
+        let base_ts: Vec<u64> = (0..15).map(|i| 10_001 + i * 2).collect();
+        let empty_txs = txlist_json("zz", &[], &wallet_addr_str);
+
+        let mut direct_routes = HashMap::new();
+        direct_routes.insert(
+            "/direct/ethereum/api".into(),
+            ("200 OK", txlist_json("de", &eth_ts, &wallet_addr_str)),
+        );
+        direct_routes.insert(
+            "/direct/base/api".into(),
+            ("200 OK", txlist_json("db", &base_ts, &wallet_addr_str)),
+        );
+        direct_routes.insert("/direct/sepolia/api".into(), ("200 OK", empty_txs.clone()));
+        let (direct_host, direct_hits) = spawn_http_mock(Arc::new(direct_routes)).await;
+
+        let mut proxy_routes = HashMap::new();
+        proxy_routes.insert(
+            "/explorer/ethereum/api".into(),
+            ("200 OK", txlist_json("pe", &eth_ts, &wallet_addr_str)),
+        );
+        proxy_routes.insert(
+            "/explorer/base/api".into(),
+            ("200 OK", txlist_json("pb", &base_ts, &wallet_addr_str)),
+        );
+        proxy_routes.insert("/explorer/sepolia/api".into(), ("200 OK", empty_txs));
+        let (proxy_host, proxy_hits) = spawn_http_mock(Arc::new(proxy_routes)).await;
+
+        let mut direct_urls = HashMap::new();
+        direct_urls.insert(1, format!("{direct_host}/direct/ethereum/api"));
+        direct_urls.insert(8453, format!("{direct_host}/direct/base/api"));
+        direct_urls.insert(11155111, format!("{direct_host}/direct/sepolia/api"));
+
+        let direct_provider = Arc::new(MultiProvider::new(chains.clone()));
+        let proxy_provider = Arc::new(MultiProvider::new(chains));
+        let direct_explorer = Arc::new(ExplorerClient::with_endpoints(direct_urls.clone(), None));
+        let proxy_explorer = Arc::new(ExplorerClient::with_endpoints(
+            direct_urls,
+            Some(proxy_host),
+        ));
+
+        let handle = WalletHandle::new_with_test_routing(
+            dir.path().to_string_lossy().into_owned(),
+            (direct_provider, direct_explorer),
+            (proxy_provider, proxy_explorer),
+        )
+        .expect("handle with test routing");
+        handle
+            .unlock_wallet("test-password-123".into())
+            .await
+            .expect("unlock");
+
+        // Record a confirmed local journal operation on Arbitrum Sepolia (421614).
+        let op = handle
+            .journal
+            .insert_draft(
+                421614,
+                wallet_addr,
+                &[Call {
+                    to: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045"
+                        .parse()
+                        .expect("recipient"),
+                    value: U256::from(100_000_000_000_000_000u128),
+                    data: Bytes::new(),
+                }],
+                SubmissionPath::DirectEoa,
+            )
+            .expect("insert draft");
+        let op = handle
+            .journal
+            .mark_broadcast(
+                &op.id,
+                "0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                    .parse()
+                    .expect("hash"),
+            )
+            .expect("mark broadcast");
+        let _ = handle
+            .journal
+            .mark_confirmed(&op.id, 300)
+            .expect("mark confirmed");
+
+        // 1. R-01: Balance excludes testnets (5 + 1 ETH) from total and records failed Base (8453).
+        let balance = handle.get_wallet_balance().await.expect("balance");
+        assert_eq!(balance.total_wei, "2000000000000000000");
+        assert_eq!(balance.approximate_total_formatted, "~2 ETH");
+        assert_eq!(balance.failed_chain_ids, vec![8453]);
+        assert_eq!(balance.chains.len(), 3);
+        assert!(
+            !balance
+                .chains
+                .iter()
+                .find(|c| c.chain_id == 1)
+                .expect("eth")
+                .testnet
+        );
+        assert!(
+            balance
+                .chains
+                .iter()
+                .find(|c| c.chain_id == 11155111)
+                .expect("sep")
+                .testnet
+        );
+
+        // 2. R-02 & R-03 (proxy_enabled = false): direct explorer queried, 31 merged txs returned.
+        assert!(!handle.is_proxy_enabled().await);
+        let direct_history = handle
+            .get_transaction_history()
+            .await
+            .expect("direct history");
+        assert!(direct_history.errors.is_empty());
+        assert_eq!(
+            direct_history.transactions.len(),
+            31,
+            "15 Ethereum + 15 Base + 1 Arbitrum Sepolia journal entry must survive without global truncate(20)"
+        );
+        assert!(
+            direct_history
+                .transactions
+                .iter()
+                .any(|tx| tx.chain_id == 421614 && tx.tx_hash.starts_with("0xcccc"))
+        );
+        assert!(
+            direct_history
+                .transactions
+                .windows(2)
+                .all(|pair| pair[0].timestamp >= pair[1].timestamp)
+        );
+        assert_eq!(direct_hits.lock().expect("direct lock").len(), 3);
+        assert!(proxy_hits.lock().expect("proxy lock").is_empty());
+
+        // 3. R-03 (proxy_enabled = true): explorer switches to `/explorer/{slug}/api`, 421614 skipped.
+        handle.set_proxy_enabled(true).await;
+        assert!(handle.is_proxy_enabled().await);
+        let proxy_history = handle
+            .get_transaction_history()
+            .await
+            .expect("proxy history");
+        assert!(proxy_history.errors.is_empty());
+        assert_eq!(proxy_history.transactions.len(), 31);
+        {
+            let p_reqs = proxy_hits.lock().expect("proxy lock");
+            assert_eq!(p_reqs.len(), 3);
+            assert!(
+                p_reqs
+                    .iter()
+                    .any(|r| r.starts_with("/explorer/ethereum/api?module=account&action=txlist"))
+            );
+            assert!(
+                p_reqs
+                    .iter()
+                    .any(|r| r.starts_with("/explorer/base/api?module=account&action=txlist"))
+            );
+            assert!(
+                p_reqs
+                    .iter()
+                    .any(|r| r.starts_with("/explorer/sepolia/api?module=account&action=txlist"))
+            );
+            assert!(!p_reqs.iter().any(|r| r.contains("arbitrum-sepolia")));
+        }
+        // Direct server received zero new requests after enabling proxy.
+        assert_eq!(direct_hits.lock().expect("direct lock").len(), 3);
+    }
 }
