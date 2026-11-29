@@ -122,16 +122,10 @@ impl ExplorerClient {
     /// Create an explorer client routing requests through the default Cloudflare Worker proxy (`R-03`).
     #[must_use]
     pub fn proxy() -> Self {
-        Self::with_proxy_base(default_proxy_base())
-    }
-
-    /// Create an explorer client routing requests through `{proxy_base}/explorer/{slug}/api`.
-    #[must_use]
-    pub fn with_proxy_base(proxy_base: impl Into<String>) -> Self {
         Self {
             http: crate::http::build_http_client(),
             direct_urls: default_direct_urls(),
-            proxy_base: Some(proxy_base.into()),
+            proxy_base: Some(default_proxy_base().into()),
         }
     }
 
@@ -147,7 +141,8 @@ impl ExplorerClient {
 
     /// Resolve the effective API base URL for `chain`, or `None` when the chain
     /// has no configured explorer endpoint (such as Arbitrum Sepolia `421614`).
-    fn resolve_api_url(&self, chain: &Chain) -> Option<String> {
+    #[must_use]
+    pub fn resolve_api_url(&self, chain: &Chain) -> Option<String> {
         let direct = self.direct_urls.get(&chain.id)?;
         match &self.proxy_base {
             Some(base) => Some(format!(

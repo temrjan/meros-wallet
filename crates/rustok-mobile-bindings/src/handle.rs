@@ -32,19 +32,12 @@ use crate::types::{
     WalletInfo, parse_address, parse_b256, parse_bytes, parse_hex_bytes, parse_u256,
 };
 
-#[cfg(test)]
-#[derive(Clone)]
-struct TestRoutingEndpoints {
-    direct: (Arc<MultiProvider>, Arc<ExplorerClient>),
-    proxy: (Arc<MultiProvider>, Arc<ExplorerClient>),
-}
+type RoutingPair = (Arc<MultiProvider>, Arc<ExplorerClient>);
 
 struct RoutingState {
-    provider: Arc<MultiProvider>,
-    explorer: Arc<ExplorerClient>,
+    direct: RoutingPair,
+    proxy: RoutingPair,
     proxy_enabled: bool,
-    #[cfg(test)]
-    test_endpoints: Option<TestRoutingEndpoints>,
 }
 
 /// Mobile FFI facade. One instance per app session.
@@ -69,27 +62,36 @@ pub struct WalletHandle {
 /// Internal helpers — NOT exported over FFI (kept out of the
 /// `#[uniffi::export]` impl block on purpose).
 impl WalletHandle {
-    /// Clone the current `Arc<MultiProvider>` (swapped atomically by
-    /// `set_proxy_enabled`).
+    /// Clone the active `Arc<MultiProvider>` selected by `proxy_enabled`.
     fn provider_arc(&self) -> Arc<MultiProvider> {
-        Arc::clone(&self.routing.read().expect("poisoned").provider)
+        self.routing_pair().0
     }
 
     /// Snapshot both `MultiProvider` and `ExplorerClient` atomically so
     /// `get_transaction_history` observes a consistent `proxy_enabled` pair.
-    fn routing_pair(&self) -> (Arc<MultiProvider>, Arc<ExplorerClient>) {
+    fn routing_pair(&self) -> RoutingPair {
         let guard = self.routing.read().expect("poisoned");
-        (Arc::clone(&guard.provider), Arc::clone(&guard.explorer))
+        let (provider, explorer) = if guard.proxy_enabled {
+            &guard.proxy
+        } else {
+            &guard.direct
+        };
+        (Arc::clone(provider), Arc::clone(explorer))
     }
 
-    #[cfg(test)]
-    fn new_with_test_routing(
+    /// Construct a handle with explicit `(direct, proxy)` routing pairs.
+    /// Shared by [`Self::new`] and scenario tests so `set_proxy_enabled` and
+    /// `routing_pair` execute a single unconditional code path (`TQ-01`).
+    fn new_with_routing(
         data_dir: String,
-        direct: (Arc<MultiProvider>, Arc<ExplorerClient>),
-        proxy: (Arc<MultiProvider>, Arc<ExplorerClient>),
+        direct: RoutingPair,
+        proxy: RoutingPair,
     ) -> Result<Arc<Self>, BindingsError> {
-        std::fs::create_dir_all(&data_dir).map_err(|_| BindingsError::Wallet {
-            kind: WalletErrorKind::Storage,
+        std::fs::create_dir_all(&data_dir).map_err(|e| {
+            tracing::error!(error = ?e, "create_dir_all(data_dir) failed");
+            BindingsError::Wallet {
+                kind: WalletErrorKind::Storage,
+            }
         })?;
         let journal = Journal::open(std::path::Path::new(&data_dir).join("journal.db"))
             .map_err(BindingsError::from)?;
@@ -98,10 +100,9 @@ impl WalletHandle {
         Ok(Arc::new(Self {
             wallet,
             routing: std::sync::RwLock::new(RoutingState {
-                provider: Arc::clone(&direct.0),
-                explorer: Arc::clone(&direct.1),
+                direct,
+                proxy,
                 proxy_enabled: false,
-                test_endpoints: Some(TestRoutingEndpoints { direct, proxy }),
             }),
             swap_provider,
             journal,
@@ -147,31 +148,17 @@ impl WalletHandle {
     /// created or the journal database cannot be opened.
     #[uniffi::constructor]
     pub fn new(data_dir: String) -> Result<Arc<Self>, BindingsError> {
-        std::fs::create_dir_all(&data_dir).map_err(|e| {
-            tracing::error!(error = ?e, "create_dir_all(data_dir) failed");
-            BindingsError::Wallet {
-                kind: WalletErrorKind::Storage,
-            }
-        })?;
-        let journal = Journal::open(std::path::Path::new(&data_dir).join("journal.db"))
-            .map_err(BindingsError::from)?;
-        let wallet = Arc::new(WalletService::new(data_dir));
-        let provider = Arc::new(MultiProvider::default_chains());
-        let swap_provider = Arc::new(ZeroXProvider::new(build_http_client()));
-        let explorer = Arc::new(ExplorerClient::new());
-        Ok(Arc::new(Self {
-            wallet,
-            routing: std::sync::RwLock::new(RoutingState {
-                provider,
-                explorer,
-                proxy_enabled: false,
-                #[cfg(test)]
-                test_endpoints: None,
-            }),
-            swap_provider,
-            journal,
-            op_lock: tokio::sync::Mutex::new(()),
-        }))
+        Self::new_with_routing(
+            data_dir,
+            (
+                Arc::new(MultiProvider::default_chains()),
+                Arc::new(ExplorerClient::new()),
+            ),
+            (
+                Arc::new(MultiProvider::proxy_chains()),
+                Arc::new(ExplorerClient::proxy()),
+            ),
+        )
     }
 
     // ─── Wallet lifecycle / info ────────────────────────────────
@@ -355,57 +342,10 @@ impl WalletHandle {
     }
 
     /// Toggle RPC and Blockscout explorer proxy routing (Cloudflare Worker) on or off (`R-03`).
-    /// Replaces the internal [`MultiProvider`] and [`ExplorerClient`] atomically;
-    /// in-flight calls continue on the previous instances.
+    /// Switches the active `(MultiProvider, ExplorerClient)` pair atomically;
+    /// in-flight calls continue on their cloned `Arc` instances.
     pub async fn set_proxy_enabled(&self, enabled: bool) {
-        #[cfg(test)]
-        let custom = {
-            let guard = self.routing.read().expect("poisoned");
-            if guard.proxy_enabled == enabled {
-                return;
-            }
-            guard.test_endpoints.clone()
-        };
-        #[cfg(not(test))]
-        if self.routing.read().expect("poisoned").proxy_enabled == enabled {
-            return;
-        }
-
-        #[cfg(test)]
-        let (new_provider, new_explorer) = if let Some(endpoints) = custom {
-            if enabled {
-                endpoints.proxy
-            } else {
-                endpoints.direct
-            }
-        } else if enabled {
-            (
-                Arc::new(MultiProvider::proxy_chains()),
-                Arc::new(ExplorerClient::proxy()),
-            )
-        } else {
-            (
-                Arc::new(MultiProvider::default_chains()),
-                Arc::new(ExplorerClient::new()),
-            )
-        };
-        #[cfg(not(test))]
-        let (new_provider, new_explorer) = if enabled {
-            (
-                Arc::new(MultiProvider::proxy_chains()),
-                Arc::new(ExplorerClient::proxy()),
-            )
-        } else {
-            (
-                Arc::new(MultiProvider::default_chains()),
-                Arc::new(ExplorerClient::new()),
-            )
-        };
-
-        let mut guard = self.routing.write().expect("poisoned");
-        guard.provider = new_provider;
-        guard.explorer = new_explorer;
-        guard.proxy_enabled = enabled;
+        self.routing.write().expect("poisoned").proxy_enabled = enabled;
     }
 
     /// Whether RPC and explorer proxy routing is currently enabled.
@@ -1097,12 +1037,12 @@ mod tests {
             Some(proxy_host),
         ));
 
-        let handle = WalletHandle::new_with_test_routing(
+        let handle = WalletHandle::new_with_routing(
             dir.path().to_string_lossy().into_owned(),
             (direct_provider, direct_explorer),
             (proxy_provider, proxy_explorer),
         )
-        .expect("handle with test routing");
+        .expect("handle with custom routing");
         handle
             .unlock_wallet("test-password-123".into())
             .await
@@ -1219,5 +1159,108 @@ mod tests {
         }
         // Direct server received zero new requests after enabling proxy.
         assert_eq!(direct_hits.lock().expect("direct lock").len(), 3);
+
+        // 4. R-03 (proxy_enabled = false again): toggling back restores direct explorer routing.
+        handle.set_proxy_enabled(false).await;
+        assert!(!handle.is_proxy_enabled().await);
+        let direct_again = handle
+            .get_transaction_history()
+            .await
+            .expect("direct history again");
+        assert_eq!(direct_again.transactions.len(), 31);
+        assert_eq!(direct_hits.lock().expect("direct lock").len(), 6);
+        assert_eq!(proxy_hits.lock().expect("proxy lock").len(), 3);
+    }
+
+    /// `R-03` (`TQ-01`): exercises the real exported `WalletHandle::new` constructor and
+    /// `set_proxy_enabled` without test-only routing branches, proving both RPC and
+    /// Blockscout explorer endpoints switch between direct hosts and `rpc.rustokwallet.com`.
+    #[tokio::test]
+    async fn r03_wallet_handle_new_wires_production_direct_and_proxy_clients() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let handle = WalletHandle::new(dir.path().to_string_lossy().into_owned())
+            .expect("WalletHandle::new");
+
+        // Default mode (`proxy_enabled = false`) routes RPC and Blockscout directly.
+        assert!(!handle.is_proxy_enabled().await);
+        let (direct_provider, direct_explorer) = handle.routing_pair();
+        let eth = direct_provider
+            .chains()
+            .iter()
+            .find(|c| c.id == 1)
+            .expect("ethereum");
+        let base = direct_provider
+            .chains()
+            .iter()
+            .find(|c| c.id == 8453)
+            .expect("base");
+        let sepolia = direct_provider
+            .chains()
+            .iter()
+            .find(|c| c.id == 11155111)
+            .expect("sepolia");
+        let arb_sepolia = direct_provider
+            .chains()
+            .iter()
+            .find(|c| c.id == 421614)
+            .expect("arbitrum sepolia");
+        assert_eq!(
+            eth.primary_rpc(),
+            Some("https://ethereum-rpc.publicnode.com")
+        );
+        assert_eq!(
+            direct_explorer.resolve_api_url(eth).as_deref(),
+            Some("https://eth.blockscout.com/api")
+        );
+        assert_eq!(
+            direct_explorer.resolve_api_url(sepolia).as_deref(),
+            Some("https://eth-sepolia.blockscout.com/api")
+        );
+        assert!(direct_explorer.resolve_api_url(arb_sepolia).is_none());
+
+        // Enabling proxy (`proxy_enabled = true`) switches both RPC and Blockscout to Cloudflare Worker.
+        handle.set_proxy_enabled(true).await;
+        assert!(handle.is_proxy_enabled().await);
+        let (proxy_provider, proxy_explorer) = handle.routing_pair();
+        let proxy_eth = proxy_provider
+            .chains()
+            .iter()
+            .find(|c| c.id == 1)
+            .expect("proxy ethereum");
+        assert_eq!(
+            proxy_eth.primary_rpc(),
+            Some("https://rpc.rustokwallet.com/rpc/ethereum")
+        );
+        assert_eq!(
+            proxy_explorer.resolve_api_url(eth).as_deref(),
+            Some("https://rpc.rustokwallet.com/explorer/ethereum/api")
+        );
+        assert_eq!(
+            proxy_explorer.resolve_api_url(base).as_deref(),
+            Some("https://rpc.rustokwallet.com/explorer/base/api")
+        );
+        assert_eq!(
+            proxy_explorer.resolve_api_url(sepolia).as_deref(),
+            Some("https://rpc.rustokwallet.com/explorer/sepolia/api")
+        );
+        assert!(proxy_explorer.resolve_api_url(arb_sepolia).is_none());
+
+        // Disabling proxy (`proxy_enabled = false`) restores direct Blockscout URLs.
+        handle.set_proxy_enabled(false).await;
+        assert!(!handle.is_proxy_enabled().await);
+        let (restored_provider, restored_explorer) = handle.routing_pair();
+        let restored_eth = restored_provider
+            .chains()
+            .iter()
+            .find(|c| c.id == 1)
+            .expect("restored ethereum");
+        assert_eq!(
+            restored_eth.primary_rpc(),
+            Some("https://ethereum-rpc.publicnode.com")
+        );
+        assert_eq!(
+            restored_explorer.resolve_api_url(eth).as_deref(),
+            Some("https://eth.blockscout.com/api")
+        );
     }
 }
