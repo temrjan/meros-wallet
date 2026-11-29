@@ -58,7 +58,7 @@ export function HomeBanner() {
   return (
     <View
       accessibilityRole="alert"
-      className="mx-4 mb-4 rounded-md border border-amber-200 bg-amber-50 p-4"
+      className="mx-4 mb-4 rounded-rw-md border border-semantic-warn/45 bg-semantic-warn/15 p-4"
     >
       <Text className="text-ink-primary text-base font-semibold mb-2">
         Back up your recovery phrase

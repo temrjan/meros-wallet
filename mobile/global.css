@@ -3,63 +3,66 @@
 @tailwind utilities;
 
 /*
- * Design tokens — Phase 3 M1, fixed in M4 C1.5.
- * Light mode = :root, dark mode = .dark:root.
+ * Design tokens — `Paper & Ember` 5-token system (`v1.1.0`).
+ * Light mode = `:root`, dark mode = `.dark:root` (required by NativeWind v4).
  *
- * The compound `.dark:root` selector (rather than plain `.dark`) is
- * required by NativeWind v4: when `colorScheme.set('dark')` is called,
- * NativeWind toggles the `dark` class on the root element. CSS
- * variables under a plain `.dark` selector do not swap, only those
- * scoped to `.dark:root` (or `:root.dark`) do. See
- * https://github.com/nativewind/nativewind/issues/702.
- *
- * Values are space-separated RGB channels (Tailwind opacity syntax).
- *
- * Palette (updated by chore(theme): soften — B graphite dark + off-white light):
- *   #F2F3F7 (canvas-light), #11141E (canvas-dark — B graphite)
- *   #0A1123 (ink-primary-light), #FFFFFF (ink-primary-dark)
- *   #3A3E6C (ink-muted-light / accent-deep)
- *   #8A8CAC (ink-muted-dark / neutral-soft)
- *   #8387C3 (accent-periwinkle)
- *
- * Semantic colors are Tailwind defaults (green-500, amber-500, red-500).
- * Full token reference: docs/DESIGN-TOKENS.md.
+ * Values are space-separated sRGB channels (`R G B`) matching
+ * `cssVariablesForMode('light' | 'dark')` in `src/theme/tokens.ts`
+ * (verified 1:1 by `src/theme/__tests__/tokens.test.ts`).
  */
 
 :root {
-  --color-canvas: 242 243 247;
-  --color-brand-deep: 12 14 21;
-  --color-surface-alt: 246 247 251;
-  --color-surface-border: 229 232 242;
-  --color-surface-card: 250 250 251;
-  --color-surface-elevated: 252 253 254;
-  --color-ink-primary: 10 17 35;
-  --color-ink-muted: 58 62 108;
-  --color-neutral-mid: 149 155 181;
-  --color-neutral-soft: 138 140 172;
-  --color-accent-periwinkle: 131 135 195;
-  --color-accent-deep: 58 62 108;
-  --color-accent-soft: 158 163 209;
-  --color-semantic-success: 34 197 94;
-  --color-semantic-warn: 245 158 11;
-  --color-semantic-danger: 239 68 68;
+  --color-paper: 243 239 230;
+  --color-canvas: 243 239 230;
+  --color-brand-deep: 19 18 16;
+  --color-surface: 250 248 244;
+  --color-surface-2: 225 221 213;
+  --color-surface-alt: 225 221 213;
+  --color-surface-border: 208 204 196;
+  --color-surface-card: 250 248 244;
+  --color-surface-elevated: 250 248 244;
+  --color-line: 208 204 196;
+  --color-ink-primary: 22 20 15;
+  --color-ink-2: 102 99 92;
+  --color-ink-muted: 102 99 92;
+  --color-ink-3: 155 151 144;
+  --color-neutral-mid: 155 151 144;
+  --color-neutral-soft: 155 151 144;
+  --color-accent: 229 72 31;
+  --color-on-accent: 255 248 240;
+  --color-accent-ink: 194 54 15;
+  --color-accent-periwinkle: 22 20 15;
+  --color-accent-deep: 102 99 92;
+  --color-accent-soft: 155 151 144;
+  --color-semantic-success: 30 142 78;
+  --color-semantic-warn: 184 106 0;
+  --color-semantic-danger: 207 46 38;
 }
 
 .dark:root {
-  --color-canvas: 17 20 30;
-  --color-brand-deep: 12 14 21;
-  --color-surface-alt: 26 28 37;
-  --color-surface-border: 45 47 58;
-  --color-surface-card: 26 28 37;
-  --color-surface-elevated: 35 37 47;
-  --color-ink-primary: 255 255 255;
-  --color-ink-muted: 138 140 172;
-  --color-neutral-mid: 149 155 181;
-  --color-neutral-soft: 138 140 172;
-  --color-accent-periwinkle: 131 135 195;
-  --color-accent-deep: 58 62 108;
-  --color-accent-soft: 158 163 209;
-  --color-semantic-success: 34 197 94;
-  --color-semantic-warn: 245 158 11;
-  --color-semantic-danger: 239 68 68;
+  --color-paper: 19 18 16;
+  --color-canvas: 19 18 16;
+  --color-brand-deep: 19 18 16;
+  --color-surface: 32 31 29;
+  --color-surface-2: 48 47 44;
+  --color-surface-alt: 48 47 44;
+  --color-surface-border: 64 62 59;
+  --color-surface-card: 32 31 29;
+  --color-surface-elevated: 32 31 29;
+  --color-line: 64 62 59;
+  --color-ink-primary: 243 239 230;
+  --color-ink-2: 167 164 157;
+  --color-ink-muted: 167 164 157;
+  --color-ink-3: 113 111 106;
+  --color-neutral-mid: 113 111 106;
+  --color-neutral-soft: 113 111 106;
+  --color-accent: 255 90 43;
+  --color-on-accent: 26 14 8;
+  --color-accent-ink: 255 122 82;
+  --color-accent-periwinkle: 243 239 230;
+  --color-accent-deep: 167 164 157;
+  --color-accent-soft: 113 111 106;
+  --color-semantic-success: 61 220 132;
+  --color-semantic-warn: 255 176 32;
+  --color-semantic-danger: 255 90 82;
 }

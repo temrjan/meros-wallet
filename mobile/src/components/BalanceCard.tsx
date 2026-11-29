@@ -33,6 +33,7 @@ import { Spinner } from './Spinner';
 import { toast } from './Toast';
 import { useWallet } from '../hooks/useWallet';
 import { useThemedShadow } from '../hooks/useThemedShadow';
+import { typography } from '../theme/tokens';
 
 interface BalanceCardProps {
   onSend?: () => void;
@@ -115,7 +116,10 @@ export function BalanceCard({ onSend, onReceive, onSwap }: BalanceCardProps = {}
       <Text className="text-ink-muted text-xs uppercase tracking-wide mb-1">
         Total balance
       </Text>
-      <Text className="text-ink-primary text-3xl font-bold mb-1">
+      <Text
+        className="text-ink-primary text-3xl font-serif-medium mb-1"
+        style={{ fontVariant: typography.tabularNums }}
+      >
         {balance.approximateTotalFormatted}
       </Text>
 

@@ -169,6 +169,13 @@ android {
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
         }
     }
+    sourceSets {
+        main {
+            // Link `mobile/assets/fonts/*.ttf` (+ `OFL.txt`) directly into APK `assets/fonts/`
+            // without duplicating binary font files under `android/app/src/main/assets/`.
+            assets.srcDirs += ['../../assets']
+        }
+    }
 }
 
 dependencies {

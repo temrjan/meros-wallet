@@ -2,12 +2,13 @@
  * Switch — Phase 3 M2 Commit 1.
  *
  * Thin wrapper around RN core <Switch>. Track / thumb colors come from
- * the palette tokens. Theme-agnostic colors for now (M5+ may differentiate
- * light/dark per accessibility studies).
+ * the effective theme's palette tokens, resolved the same way as
+ * `ActionRow`: an explicit user choice wins over the OS scheme.
  */
 
 import React from 'react';
-import { Switch as RNSwitch } from 'react-native';
+import { Switch as RNSwitch, useColorScheme } from 'react-native';
+import { useThemeStore } from '../stores/themeStore';
 import { palette } from '../theme/tokens';
 
 interface SwitchProps {
@@ -23,17 +24,26 @@ export function Switch({
   disabled = false,
   accessibilityLabel,
 }: SwitchProps) {
+  const storeMode = useThemeStore((s) => s.mode);
+  const osScheme = useColorScheme();
+  const mode: 'light' | 'dark' =
+    storeMode === 'system'
+      ? osScheme === 'dark'
+        ? 'dark'
+        : 'light'
+      : storeMode;
+  const p = palette[mode];
+
   return (
     <RNSwitch
       value={value}
       onValueChange={onValueChange}
       disabled={disabled}
-      // Track and thumb colors are currently theme-agnostic.
       trackColor={{
-        false: palette.light.ink.muted,
-        true: palette.light.accent.periwinkle,
+        false: p.ink.muted,
+        true: p.accent.periwinkle,
       }}
-      thumbColor={palette.light.canvas}
+      thumbColor={p.canvas}
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled }}
     />

@@ -43,6 +43,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { useNetwork } from '../../hooks/useNetwork';
 import { useWallet } from '../../hooks/useWallet';
 import { formatWeiToEth, parseEthToWei } from '../../lib/ethAmount';
+import { typography } from '../../theme/tokens';
 import type { UnlockedParamList } from '../../navigation/types';
 
 type Nav = NativeStackNavigationProp<UnlockedParamList, 'Send'>;
@@ -179,7 +180,8 @@ function SendScreen() {
               placeholder="0.00"
               placeholderTextColor="#8A8CAC"
               keyboardType="decimal-pad"
-              className="flex-1 text-ink-primary text-xl font-mono"
+              className="flex-1 text-ink-primary text-xl font-serif-medium"
+              style={{ fontVariant: typography.tabularNums }}
               accessibilityLabel="Amount in ETH"
             />
             <Text className="text-ink-muted text-sm mr-2">ETH</Text>

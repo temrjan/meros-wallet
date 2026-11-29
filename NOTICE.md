@@ -22,10 +22,28 @@ holder, your use of Rustok is governed by AGPL-3.0-or-later.
 "Rustok" and "txguard" are trademarks of Temrjan Khasenov.
 See `TRADEMARK.md` for the trademark policy.
 
-## Visual Assets
+Third-party blockchain network names and logos (including Ethereum, Arbitrum,
+Base, Optimism, and ZKsync) are trademarks or brand marks of their respective
+owners and are used solely to identify supported networks without implying
+endorsement or affiliation.
 
-Logos, icons, and brand imagery are licensed separately from source code.
-See `ASSETS-LICENSE.md`.
+## Visual Assets and Third-Party Open-Licensed Assets
+
+Rustok proprietary logos, app icons, and brand imagery are licensed separately
+from source code under `ASSETS-LICENSE.md`.
+
+Third-party visual and typographic assets bundled in `mobile/` are explicitly
+carved out from Rustok's proprietary asset reservation and remain governed by
+their upstream open licenses (see `ASSETS-LICENSE.md` for full notices):
+
+- **`Noto Serif`** (`mobile/assets/fonts/NotoSerif-{Regular,Medium,SemiBold}.ttf`):
+  Copyright 2022 The Noto Project Authors
+  (`https://github.com/notofonts/latin-greek-cyrillic`), licensed under the
+  **SIL Open Font License, Version 1.1** (`mobile/assets/fonts/OFL.txt`).
+- **Network & Token Vector Icons** (`mobile/src/components/ChainLogo.tsx`,
+  `mobile/src/components/AssetAvatar.tsx`): vector path data adapted from
+  **`@web3icons/core` `v4.0.61`** (`https://github.com/0xa3k5/web3icons`,
+  Copyright (c) 2024 0xa3k5), licensed under the **MIT License**.
 
 ## Contributions
 
@@ -38,6 +56,6 @@ and any commercial license the copyright holder may offer.
 
 ## Third-Party Software
 
-Rustok depends on open source libraries listed in `Cargo.lock`. License
-compliance for dependencies is enforced via `cargo deny check` using the
-policy in `deny.toml`.
+Rustok depends on open source libraries listed in `Cargo.lock` and
+`package-lock.json`. Rust license compliance is enforced via `cargo deny check`
+using the policy in `deny.toml`.
