@@ -1,11 +1,16 @@
 /**
  * activityStore — Phase 5 M4.
  *
- * Zustand store for the Activity tab. Holds the merged transaction
- * list for the currently-active chain: confirmed entries from
- * `WalletHandle.getTransactionHistory()` plus locally-cached pending
- * entries that have been broadcast but not yet picked up by the
- * Blockscout explorer API.
+ * Zustand store for transaction history. Holds the merged list for every
+ * chain: confirmed entries from `WalletHandle.getTransactionHistory()` plus
+ * locally-cached pending entries that have been broadcast but not yet
+ * picked up by the Blockscout explorer API. It also keeps
+ * `TransactionHistory.errors[]` (chains whose history could not be read).
+ *
+ * The store never filters by network. Views read it through
+ * `selectVisibleEntries` / `useVisibleActivity`, which apply
+ * `networkStore.portfolioFilter` and `networkStore.showTestnets` when the
+ * list is read, so a filter change never queries Rust again.
  *
  * `fetch()` semantics:
  *   - Cold start: triggered by `useFocusEffect` on first ActivityScreen focus.
@@ -20,22 +25,19 @@
  * Mirrors `walletStore.hydrate`'s pattern — `AbortSignal.timeout(ms)`
  * is not in this project's TS lib set (see `walletStore.ts:130`).
  *
- * `TransactionHistory.errors[]` (per-chain partial failures from the
- * bridge) are dropped from store state: in v1 we current-chain-filter
- * the result anyway, and the multi-chain mixed UX is Phase 6+. Bring
- * the field back when surfacing chain-level failures.
- *
  * No persistence — activityStore is a UI cache. The pending tx cache
  * (`lib/pendingTxCache.ts`) is the only persistent layer.
  */
 
+import { useMemo } from 'react';
 import { create } from 'zustand';
 import type { TransactionHistoryEntry } from 'react-native-rustok-bridge';
 import { chainName } from '../lib/chainExplorer';
+import { parseChainKey, visibleChains } from '../lib/chains';
 import { formatWeiToEth } from '../lib/ethAmount';
 import * as pendingTxCache from '../lib/pendingTxCache';
 import { getWalletHandle } from '../lib/walletHandle';
-import { useNetworkStore } from './networkStore';
+import { useNetworkStore, type PortfolioFilter } from './networkStore';
 
 const RPC_TIMEOUT_MS = 12_000;
 
@@ -43,7 +45,10 @@ export type ActivityPhase = 'idle' | 'loading' | 'loaded' | 'error';
 
 interface ActivityState {
   phase: ActivityPhase;
+  /** Every chain's entries: pending first, then confirmed newest-first. */
   entries: TransactionHistoryEntry[];
+  /** `TransactionHistory.errors[]` of the last successful fetch. */
+  errors: string[];
   error: string | undefined;
   inFlight: AbortController | undefined;
   fetch: () => Promise<void>;
@@ -53,6 +58,10 @@ function isAbortError(e: unknown): boolean {
   if (!(e instanceof Error)) return false;
   return e.name === 'AbortError'
     || ('code' in e && (e as { code?: string }).code === 'ABORT_ERR');
+}
+
+function entryKey(chainId: bigint, txHash: string): string {
+  return `${chainId.toString()}:${txHash}`;
 }
 
 function pendingToEntry(p: pendingTxCache.PendingTxEntry): TransactionHistoryEntry {
@@ -73,26 +82,11 @@ function pendingToEntry(p: pendingTxCache.PendingTxEntry): TransactionHistoryEnt
 export const useActivityStore = create<ActivityState>((set, get) => ({
   phase: 'idle',
   entries: [],
+  errors: [],
   error: undefined,
   inFlight: undefined,
   fetch: async (): Promise<void> => {
     pendingTxCache.clearStale();
-
-    const currentChainId = useNetworkStore.getState().executionChainId;
-    if (currentChainId === undefined) {
-      // Defensive only: `executionChainId` is always a bigint (`1n` when
-      // none was chosen). Surface an empty list rather than hanging on
-      // Spinner, and abort any prior in-flight controller so the old RPC
-      // does not keep running while we route the user to the empty state.
-      get().inFlight?.abort();
-      set({
-        phase: 'loaded',
-        entries: [],
-        error: undefined,
-        inFlight: undefined,
-      });
-      return;
-    }
 
     const prior = get().inFlight;
     if (prior !== undefined) {
@@ -117,23 +111,19 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
       // 'loading' state.
       if (get().inFlight !== controller) return;
 
-      // Phase 7: `networkStore.executionChainId` is the user's explicit
-      // choice (set via SendScreen selector and synced to Rust). Filter
-      // both confirmed and pending entries so the Activity tab shows
-      // only the selected chain. Per-row chain pill for multi-chain
-      // mixed view remains Phase 6+ scope per spec §6.
-      const filtered = history.transactions.filter(
-        (e) => e.chainId === currentChainId,
-      );
-      const apiHashes = new Set(filtered.map((e) => e.txHash));
+      // Every chain is kept; views filter when they read. A cached pending
+      // entry is dropped once the explorer returns the same chain + hash.
+      const confirmed = history.transactions;
+      const apiKeys = new Set(confirmed.map((e) => entryKey(e.chainId, e.txHash)));
       const pending = pendingTxCache.getAll()
-        .filter((p) => p.chainId === currentChainId && !apiHashes.has(p.txHash))
+        .filter((p) => !apiKeys.has(entryKey(p.chainId, p.txHash)))
         .map(pendingToEntry);
-      const merged = [...pending, ...filtered];
+      const merged = [...pending, ...confirmed];
 
       set({
         phase: 'loaded',
         entries: merged,
+        errors: history.errors,
         error: undefined,
         inFlight: undefined,
       });
@@ -157,3 +147,37 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
     }
   },
 }));
+
+/**
+ * Entries the portfolio views show: chains outside
+ * `visibleChains(showTestnets)` are dropped, and a single-chain
+ * `portfolioFilter` keeps only that chain. A filter key that names no
+ * supported chain reads as `'all'`, as `networkStore` does on boot.
+ */
+export function selectVisibleEntries(
+  entries: readonly TransactionHistoryEntry[],
+  portfolioFilter: PortfolioFilter,
+  showTestnets: boolean,
+): TransactionHistoryEntry[] {
+  const visible = new Set(visibleChains(showTestnets).map((c) => c.chainId));
+  const only =
+    portfolioFilter === 'all' ? undefined : parseChainKey(portfolioFilter);
+  return entries.filter(
+    (e) => visible.has(e.chainId) && (only === undefined || e.chainId === only),
+  );
+}
+
+/**
+ * The stored history filtered by the current network choices. Re-filters
+ * in memory when `portfolioFilter` or `showTestnets` changes; it never
+ * calls `fetch()`.
+ */
+export function useVisibleActivity(): TransactionHistoryEntry[] {
+  const entries = useActivityStore((s) => s.entries);
+  const portfolioFilter = useNetworkStore((s) => s.portfolioFilter);
+  const showTestnets = useNetworkStore((s) => s.showTestnets);
+  return useMemo(
+    () => selectVisibleEntries(entries, portfolioFilter, showTestnets),
+    [entries, portfolioFilter, showTestnets],
+  );
+}

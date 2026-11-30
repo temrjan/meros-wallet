@@ -28,13 +28,14 @@
  * Direction and pending state (PR-3): the bridge record carries
  * `direction` (`sent` / `received` / `self`) and `status`
  * (`pending` / `confirmed` / `failed`) computed Rust-side from the
- * journal / explorer row — the screen no longer infers them from
- * `from === address` or the `timeAgo === 'Pending'` heuristic.
- * `self` (batches, self-transfers) renders via the neutral 'unknown'
- * row variant until it gets a dedicated icon.
+ * journal / explorer row; `TransactionRow` reads both from the entry.
+ *
+ * `activityStore` holds every chain's history. This screen keeps its own
+ * chain chips: it shows only the entries of `executionChainId`, and polls
+ * only while one of those is pending.
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Linking, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -43,27 +44,13 @@ import type { TransactionHistoryEntry } from 'react-native-rustok-bridge';
 import { Button } from '../../components/Button';
 import { Spinner } from '../../components/Spinner';
 import { toast } from '../../components/Toast';
-import {
-  TransactionRow,
-  type TransactionDirection,
-} from '../../components/TransactionRow';
+import { TransactionRow } from '../../components/TransactionRow';
 import { chainName, CHAIN_NAMES, txUrl } from '../../lib/chainExplorer';
 import { useActivityStore } from '../../stores/activityStore';
 import { useNetworkStore } from '../../stores/networkStore';
 import { useWalletStore } from '../../stores/walletStore';
 
 const PENDING_POLL_INTERVAL_MS = 5_000;
-
-function inferDirection(entry: TransactionHistoryEntry): TransactionDirection {
-  // PR-3: the bridge record carries the direction (core computes it from
-  // the operation/journal or the explorer row). 'self' (batches,
-  // self-transfers) has no dedicated row variant yet — render as the
-  // neutral 'unknown'.
-  if (entry.direction === 'sent' || entry.direction === 'received') {
-    return entry.direction;
-  }
-  return 'unknown';
-}
 
 function ActivityScreen() {
   const insets = useSafeAreaInsets();
@@ -77,6 +64,10 @@ function ActivityScreen() {
   );
   const executionChainId = useNetworkStore((s) => s.executionChainId);
   const setExecutionChainId = useNetworkStore((s) => s.setExecutionChainId);
+  const chainEntries = useMemo(
+    () => entries.filter((e) => e.chainId === executionChainId),
+    [entries, executionChainId],
+  );
   const [refreshing, setRefreshing] = useState(false);
 
   useFocusEffect(
@@ -93,7 +84,7 @@ function ActivityScreen() {
 
   // Auto-poll while any visible operation is still pending so newly mined
   // blocks flip "Pending" -> confirmed without requiring manual pull-to-refresh.
-  const hasPending = entries.some((e) => e.status === 'pending');
+  const hasPending = chainEntries.some((e) => e.status === 'pending');
   const hadPendingRef = useRef(false);
   useEffect(() => {
     if (hadPendingRef.current && !hasPending) {
@@ -139,7 +130,7 @@ function ActivityScreen() {
   }, []);
 
   const showFirstSpinner =
-    phase === 'idle' || (phase === 'loading' && entries.length === 0);
+    phase === 'idle' || (phase === 'loading' && chainEntries.length === 0);
 
   if (showFirstSpinner) {
     return (
@@ -220,7 +211,7 @@ function ActivityScreen() {
           );
         })}
       </ScrollView>
-      {entries.length === 0 ? (
+      {chainEntries.length === 0 ? (
         <View
           accessibilityLabel="Activity empty"
           className="flex-1 items-center justify-center px-6"
@@ -235,15 +226,10 @@ function ActivityScreen() {
       ) : (
         <FlatList
           className="flex-1"
-          data={entries}
+          data={chainEntries}
           keyExtractor={(e) => e.txHash}
           renderItem={({ item }) => (
-            <TransactionRow
-              entry={item}
-              isPending={item.status === 'pending'}
-              direction={inferDirection(item)}
-              onPress={() => handleRowPress(item)}
-            />
+            <TransactionRow entry={item} onPress={() => handleRowPress(item)} />
           )}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />

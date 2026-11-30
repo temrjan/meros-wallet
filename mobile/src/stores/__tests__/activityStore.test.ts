@@ -1,11 +1,13 @@
 /**
  * activityStore — unit tests for the Activity tab data layer.
  *
- * Mocks: react-native-mmkv (pendingTxCache lookups), `lib/walletHandle`
- * (bridge), `networkStore.executionChainId` access. Covers: chain-filter on
- * bridge entries, pending merge with txHash dedup, undefined chainId
- * guard, supersede identity guard in catch path, AbortError →
- * "Network too slow", top-level bridge throw → error with message.
+ * Mocks: react-native-mmkv (pendingTxCache lookups and the real
+ * networkStore), `lib/walletHandle` (bridge). Covers: every chain's
+ * history kept in the store with `errors[]`, pending merge with chain +
+ * txHash dedup, supersede identity guard in catch path, AbortError →
+ * "Network too slow", top-level bridge throw → error with message, and
+ * the read-time filter by `portfolioFilter` / `showTestnets` that never
+ * queries Rust again.
  *
  * `export {}` keeps the file module-scoped so top-level helpers do
  * not collide with other store test files at TS-project level.
@@ -18,6 +20,10 @@ const mockStorage: Map<string, string> = new Map();
 jest.mock('react-native-mmkv', () => ({
   createMMKV: () => ({
     getString: (key: string): string | undefined => mockStorage.get(key),
+    getBoolean: (key: string): boolean | undefined => {
+      const v = mockStorage.get(key);
+      return v === undefined ? undefined : v === 'true';
+    },
     set: (key: string, value: boolean | string | number): void => {
       mockStorage.set(key, String(value));
     },
@@ -36,18 +42,10 @@ jest.mock('../../lib/walletHandle', () => ({
   getWalletHandle: () => mockHandle,
 }));
 
-const mockNetworkChainId = jest.fn();
-jest.mock('../networkStore', () => ({
-  useNetworkStore: {
-    getState: () => ({ executionChainId: mockNetworkChainId() }),
-  },
-}));
-
 describe('activityStore', () => {
   beforeEach(() => {
     mockStorage.clear();
     mockHandle.getTransactionHistory.mockReset();
-    mockNetworkChainId.mockReset();
     jest.resetModules();
     // Pin Date.now so pendingTxCache.clearStale() (called by fetch()) does
     // not delete fixture entries with low broadcastAt values.
@@ -66,9 +64,17 @@ describe('activityStore', () => {
     ).useActivityStore;
   }
 
+  /** The networkStore instance the store under test reads (same registry). */
+  function loadNetworkStore() {
+    return (
+      require('../networkStore') as typeof import('../networkStore')
+    ).useNetworkStore;
+  }
+
   function bridgeEntry(overrides: {
     txHash?: string;
     chainId?: bigint;
+    direction?: string;
   } = {}): {
     txHash: string;
     chainId: bigint;
@@ -102,20 +108,22 @@ describe('activityStore', () => {
     expect(store.getState().entries).toEqual([]);
   });
 
-  it('fetch() with undefined chainId resolves to loaded + empty entries', async () => {
-    mockNetworkChainId.mockReturnValue(undefined);
+  it('fetch() with an empty history resolves to loaded with no entries and no errors', async () => {
+    mockHandle.getTransactionHistory.mockResolvedValue({
+      transactions: [],
+      errors: [],
+    });
     const store = loadStore();
     await store.getState().fetch();
     expect(store.getState().phase).toBe('loaded');
     expect(store.getState().entries).toEqual([]);
-    expect(mockHandle.getTransactionHistory).not.toHaveBeenCalled();
+    expect(store.getState().errors).toEqual([]);
+    expect(mockHandle.getTransactionHistory).toHaveBeenCalledTimes(1);
   });
 
-  it('fetch() filters bridge entries by current chainId', async () => {
-    // Phase 7: explicit chain selector. Entries are filtered to the
-    // user-selected chain so the Activity tab is consistent with the
-    // NetworkBadge / Send flow.
-    mockNetworkChainId.mockReturnValue(11155111n);
+  it('fetch() keeps the entries of every chain, whatever the send chain is', async () => {
+    // The send chain is a separate choice: it never narrows the history.
+    loadNetworkStore().setState({ executionChainId: 11155111n });
     mockHandle.getTransactionHistory.mockResolvedValue({
       transactions: [
         bridgeEntry({ txHash: '0xa', chainId: 11155111n }),
@@ -125,11 +133,10 @@ describe('activityStore', () => {
     });
     const store = loadStore();
     await store.getState().fetch();
-    expect(store.getState().entries.map((e) => e.txHash)).toEqual(['0xa']);
+    expect(store.getState().entries.map((e) => e.txHash)).toEqual(['0xa', '0xb']);
   });
 
   it('fetch() merges pending entries on top, dedups by txHash with API result', async () => {
-    mockNetworkChainId.mockReturnValue(11155111n);
     const persistedPending = [
       {
         txHash: '0xpending',
@@ -161,11 +168,10 @@ describe('activityStore', () => {
     expect(store.getState().entries[0]?.timeAgo).toBe('Pending');
   });
 
-  it('fetch() filters pending entries by current chainId', async () => {
-    // Phase 7: pending entries are also filtered so the Activity tab
-    // only shows the selected chain. A Sepolia pending tx is hidden
-    // when the user switches to Mainnet.
-    mockNetworkChainId.mockReturnValue(11155111n);
+  it('fetch() keeps pending entries of every chain', async () => {
+    // A pending send on any chain stays in the store; the read-time filter
+    // decides what a view shows.
+    loadNetworkStore().setState({ executionChainId: 1n });
     const persistedPending = [
       {
         txHash: '0xpendingsepolia',
@@ -174,6 +180,14 @@ describe('activityStore', () => {
         to: '0xt',
         valueWei: '1000000000000000',
         broadcastAt: 999,
+      },
+      {
+        txHash: '0xpendingbase',
+        chainId: '8453',
+        from: '0xf',
+        to: '0xt',
+        valueWei: '1000000000000000',
+        broadcastAt: 998,
       },
     ];
     mockStorage.set('pendingTx', JSON.stringify(persistedPending));
@@ -185,11 +199,11 @@ describe('activityStore', () => {
     await store.getState().fetch();
     expect(store.getState().entries.map((e) => e.txHash)).toEqual([
       '0xpendingsepolia',
+      '0xpendingbase',
     ]);
   });
 
   it('fetch() bridge throw → error phase with message', async () => {
-    mockNetworkChainId.mockReturnValue(11155111n);
     mockHandle.getTransactionHistory.mockRejectedValue(new Error('rpc down'));
     const store = loadStore();
     await store.getState().fetch();
@@ -198,7 +212,6 @@ describe('activityStore', () => {
   });
 
   it('fetch() AbortError → "Network too slow"', async () => {
-    mockNetworkChainId.mockReturnValue(11155111n);
     const abortErr = new Error('Aborted');
     abortErr.name = 'AbortError';
     mockHandle.getTransactionHistory.mockRejectedValue(abortErr);
@@ -209,7 +222,6 @@ describe('activityStore', () => {
   });
 
   it('fetch() concurrent calls: only the latest result lands (identity guard)', async () => {
-    mockNetworkChainId.mockReturnValue(11155111n);
     mockHandle.getTransactionHistory
       .mockImplementationOnce(
         (opts: { signal: AbortSignal }) =>
@@ -239,7 +251,6 @@ describe('activityStore', () => {
   });
 
   it('fetch() corrupt pending cache → silent, still returns API entries', async () => {
-    mockNetworkChainId.mockReturnValue(11155111n);
     mockStorage.set('pendingTx', '{not valid');
     mockHandle.getTransactionHistory.mockResolvedValue({
       transactions: [bridgeEntry({ txHash: '0xa', chainId: 11155111n })],
@@ -256,7 +267,6 @@ describe('activityStore', () => {
     // resolves successfully AFTER the second has already landed. The
     // success-path identity guard must reject the stale result rather
     // than stomp the second fetch's entries.
-    mockNetworkChainId.mockReturnValue(11155111n);
     type HistoryResult = {
       transactions: ReturnType<typeof bridgeEntry>[];
       errors: never[];
@@ -294,7 +304,6 @@ describe('activityStore', () => {
       doNotFake: ['Date', 'setImmediate', 'queueMicrotask', 'nextTick'],
     });
     try {
-      mockNetworkChainId.mockReturnValue(11155111n);
       mockHandle.getTransactionHistory.mockImplementation(
         (opts: { signal: AbortSignal }) =>
           new Promise((_, reject) => {
@@ -316,25 +325,23 @@ describe('activityStore', () => {
     }
   });
 
-  it('fetch() drops TransactionHistory.errors[] from state', async () => {
-    // Per-chain partial failures from the bridge are intentionally NOT
-    // surfaced in v1 (see activityStore.ts file-level docstring).
-    // Pin the contract: a non-empty errors[] must not affect phase or
-    // the surfaced error string.
-    mockNetworkChainId.mockReturnValue(11155111n);
+  it('fetch() keeps TransactionHistory.errors[] without failing the load', async () => {
+    // Per-chain partial failures stay in the store for the views to show;
+    // a non-empty errors[] must not affect phase or the surfaced error
+    // string, and healthy chains still land.
     mockHandle.getTransactionHistory.mockResolvedValue({
       transactions: [bridgeEntry({ txHash: '0xa', chainId: 11155111n })],
-      errors: [{ chainId: 1n, message: 'rpc failed for mainnet' }],
+      errors: ['rpc failed for mainnet'],
     });
     const store = loadStore();
     await store.getState().fetch();
     expect(store.getState().phase).toBe('loaded');
     expect(store.getState().error).toBeUndefined();
+    expect(store.getState().errors).toEqual(['rpc failed for mainnet']);
     expect(store.getState().entries.map((e) => e.txHash)).toEqual(['0xa']);
   });
 
   it('fetch() pending entry valueFormatted comes from formatWeiToEth', async () => {
-    mockNetworkChainId.mockReturnValue(11155111n);
     const persistedPending = [
       {
         txHash: '0xpending',
@@ -360,5 +367,105 @@ describe('activityStore', () => {
     // Activity row now keys on (no more `timeAgo === 'Pending'` heuristic).
     expect(row?.status).toBe('pending');
     expect(row?.direction).toBe('sent');
+  });
+
+  // Read-time filter. Fixture: one entry per chain, the three directions
+  // spread over Ethereum, Base and Sepolia, plus Arbitrum Sepolia.
+  const MIXED = [
+    { txHash: '0xeth', chainId: 1n, direction: 'sent' },
+    { txHash: '0xbase', chainId: 8453n, direction: 'received' },
+    { txHash: '0xsep', chainId: 11155111n, direction: 'self' },
+    { txHash: '0xarbsep', chainId: 421614n, direction: 'sent' },
+  ];
+
+  it.each([
+    ['all', false, ['0xeth', '0xbase']],
+    ['all', true, ['0xeth', '0xbase', '0xsep', '0xarbsep']],
+    ['eip155:8453', false, ['0xbase']],
+    ['eip155:8453', true, ['0xbase']],
+    ['eip155:11155111', true, ['0xsep']],
+    ['eip155:11155111', false, []],
+    ['eip155:99999', false, ['0xeth', '0xbase']],
+  ] as const)(
+    'selectVisibleEntries(%s, showTestnets=%s) keeps %j',
+    (filter, showTestnets, expected) => {
+      const { selectVisibleEntries } =
+        require('../activityStore') as typeof import('../activityStore');
+      const entries = MIXED.map((e) => bridgeEntry(e));
+      const visible = selectVisibleEntries(entries, filter, showTestnets);
+      expect(visible.map((e) => e.txHash)).toEqual(expected);
+    },
+  );
+
+  it('selectVisibleEntries keeps sent, received and self entries as they are', () => {
+    const { selectVisibleEntries } =
+      require('../activityStore') as typeof import('../activityStore');
+    const entries = MIXED.map((e) => bridgeEntry(e));
+    const visible = selectVisibleEntries(entries, 'all', true);
+    expect(visible.map((e) => e.direction)).toEqual([
+      'sent',
+      'received',
+      'self',
+      'sent',
+    ]);
+    expect(visible[0]).toBe(entries[0]);
+  });
+
+  it('useVisibleActivity re-filters on portfolioFilter / showTestnets changes without asking Rust again', async () => {
+    // Same module registry as the stores, so the hook and the renderer
+    // share one React copy.
+    const React = require('react') as typeof import('react');
+    const TestRenderer =
+      require('react-test-renderer') as typeof import('react-test-renderer');
+    const { useActivityStore, useVisibleActivity } =
+      require('../activityStore') as typeof import('../activityStore');
+    const network = loadNetworkStore();
+
+    mockHandle.getTransactionHistory.mockResolvedValue({
+      transactions: MIXED.map((e) => bridgeEntry(e)),
+      errors: [],
+    });
+    await useActivityStore.getState().fetch();
+    expect(mockHandle.getTransactionHistory).toHaveBeenCalledTimes(1);
+
+    const seen: string[][] = [];
+    function Probe(): null {
+      seen.push(useVisibleActivity().map((e) => e.txHash));
+      return null;
+    }
+    const shown = () => seen[seen.length - 1];
+
+    expect(network.getState().portfolioFilter).toBe('all');
+    expect(network.getState().showTestnets).toBe(false);
+    let tree!: import('react-test-renderer').ReactTestRenderer;
+    await TestRenderer.act(async () => {
+      tree = TestRenderer.create(React.createElement(Probe));
+    });
+    try {
+      expect(shown()).toEqual(['0xeth', '0xbase']);
+
+      await TestRenderer.act(async () => {
+        network.getState().setShowTestnets(true);
+      });
+      expect(shown()).toEqual(['0xeth', '0xbase', '0xsep', '0xarbsep']);
+
+      await TestRenderer.act(async () => {
+        network.getState().setPortfolioFilter('eip155:11155111');
+      });
+      expect(shown()).toEqual(['0xsep']);
+
+      await TestRenderer.act(async () => {
+        network.getState().setPortfolioFilter('all');
+        network.getState().setShowTestnets(false);
+      });
+      expect(shown()).toEqual(['0xeth', '0xbase']);
+
+      expect(mockHandle.getTransactionHistory).toHaveBeenCalledTimes(1);
+      expect(useActivityStore.getState().entries).toHaveLength(4);
+    } finally {
+      await TestRenderer.act(async () => {
+        tree.unmount();
+      });
+    }
   });
 });

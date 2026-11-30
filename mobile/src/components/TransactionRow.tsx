@@ -1,24 +1,31 @@
 /**
  * TransactionRow — Phase 5 M4.
  *
- * Single row in the Activity list. Pure presentational — no store
- * coupling. Renders direction icon (sent / received / unknown / pending),
- * value, counterparty short-address, and either `timeAgo` or a "Pending"
- * pill. Tapping fires the parent's `onPress` (typically opens the chain
- * explorer for the tx).
+ * Single row in a transaction history list. Pure presentational — no store
+ * coupling. Reads everything from the bridge record:
+ *
+ * - `direction` (`sent` / `received` / `self`) → icon, label and the
+ *   counterparty preposition (`lib/txDirection.ts`);
+ * - `status` (`pending` / `confirmed` / `failed`) → spinner icon and a
+ *   "Pending" pill, or a struck-through muted amount and a "Failed" badge,
+ *   or the relative time;
+ * - `chainId` / `chainName` → a corner `ChainLogo` on the direction icon and
+ *   the chain name in the subtitle (`"Base · to 0x9f2A…c21E"`).
+ *
+ * Tapping fires the parent's `onPress` (typically opens the chain explorer
+ * for the tx).
  *
  * Icon palette resolution mirrors the ActionRow pattern (post-PR #27):
  * NativeWind classes drive theme-aware backgrounds/text, but lucide
  * icons take a `color` prop — resolved here via `useThemeStore.mode` +
  * `useColorScheme()` so explicit light/dark overrides win over the OS.
  *
- * `Loader2` from the spec was renamed to `LoaderCircle` in current
- * `lucide-react-native@^1.14` (verified C2 pre-flight); the pending
- * variant uses `LoaderCircle` accordingly.
+ * `Loader2` was renamed to `LoaderCircle` in `lucide-react-native@^1.14`;
+ * the pending variant uses `LoaderCircle` accordingly.
  */
 
 import React from 'react';
-import { Pressable, Text, View, useColorScheme } from 'react-native';
+import { Pressable, StyleSheet, Text, View, useColorScheme } from 'react-native';
 import {
   Activity,
   ArrowDownLeft,
@@ -27,86 +34,46 @@ import {
   type LucideIcon,
 } from 'lucide-react-native';
 import type { TransactionHistoryEntry } from 'react-native-rustok-bridge';
+import { getChainById } from '../lib/chains';
+import { describeDirection, type TxDirection } from '../lib/txDirection';
 import { palette } from '../theme/tokens';
 import { useThemeStore } from '../stores/themeStore';
-
-export type TransactionDirection = 'sent' | 'received' | 'unknown';
+import { ChainLogo } from './ChainLogo';
 
 interface TransactionRowProps {
   entry: TransactionHistoryEntry;
-  isPending: boolean;
-  direction: TransactionDirection;
   onPress: () => void;
 }
+
+const styles = StyleSheet.create({
+  failedAmount: { textDecorationLine: 'line-through' },
+});
 
 function shortAddress(addr: string): string {
   if (addr.length <= 12) return addr;
   return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
 }
 
-function pickIcon(direction: TransactionDirection, isPending: boolean): LucideIcon {
+function pickIcon(direction: TxDirection, isPending: boolean): LucideIcon {
   if (isPending) return LoaderCircle;
   switch (direction) {
     case 'sent':
       return ArrowUpRight;
     case 'received':
       return ArrowDownLeft;
-    case 'unknown':
+    case 'self':
       return Activity;
-  }
-}
-
-function directionLabel(direction: TransactionDirection): string {
-  switch (direction) {
-    case 'sent':
-      return 'Sent';
-    case 'received':
-      return 'Received';
-    case 'unknown':
-      return 'Transaction';
   }
 }
 
 function counterpartyAddress(
   entry: TransactionHistoryEntry,
-  direction: TransactionDirection,
+  direction: TxDirection,
 ): string {
   return direction === 'sent' ? entry.to : entry.from;
 }
 
-function counterpartyPreposition(direction: TransactionDirection): string {
-  switch (direction) {
-    case 'sent':
-      return 'to';
-    case 'received':
-      return 'from';
-    case 'unknown':
-      return 'with';
-  }
-}
-
-function buildAccessibilityLabel(
-  entry: TransactionHistoryEntry,
-  direction: TransactionDirection,
-  isPending: boolean,
-): string {
-  const head = isPending
-    ? `Pending: ${directionLabel(direction)}`
-    : directionLabel(direction);
-  const counter = shortAddress(counterpartyAddress(entry, direction));
-  const time = isPending ? 'just broadcast' : entry.timeAgo;
-  const explorer = isPending
-    ? 'tap to view on explorer when confirmed'
-    : 'tap to view on explorer';
-  return `${head} ${entry.valueFormatted} ${counterpartyPreposition(direction)} ${counter}, ${time}, ${explorer}`;
-}
-
-export function TransactionRow({
-  entry,
-  isPending,
-  direction,
-  onPress,
-}: TransactionRowProps) {
+export function TransactionRow({ entry, onPress }: TransactionRowProps) {
   // Same resolution as ActionRow: explicit user choice wins over OS.
   const storeMode = useThemeStore((s) => s.mode);
   const osScheme = useColorScheme();
@@ -118,34 +85,58 @@ export function TransactionRow({
       : storeMode;
   const iconColor = palette[mode].ink.primary;
 
+  const isPending = entry.status === 'pending';
+  const isFailed = entry.status === 'failed';
+  const { direction, label, preposition } = describeDirection(entry.direction);
   const Icon = pickIcon(direction, isPending);
-  const counterparty = counterpartyAddress(entry, direction);
+  const counterparty = shortAddress(counterpartyAddress(entry, direction));
+  const subtitle = `${entry.chainName} · ${preposition} ${counterparty}`;
+
+  const head = isPending
+    ? `Pending: ${label}`
+    : isFailed
+      ? `Failed: ${label}`
+      : label;
+  const time = isPending ? 'just broadcast' : entry.timeAgo;
+  const explorer = isPending
+    ? 'tap to view on explorer when confirmed'
+    : 'tap to view on explorer';
+  const a11yLabel = `${head} ${entry.valueFormatted} ${preposition} ${counterparty} on ${entry.chainName}, ${time}, ${explorer}`;
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={buildAccessibilityLabel(entry, direction, isPending)}
+      accessibilityLabel={a11yLabel}
       onPress={onPress}
       className="flex-row items-center px-6 py-3 active:opacity-70"
     >
       <View
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
-        className="w-10 h-10 rounded-full bg-surface-alt items-center justify-center mr-3"
+        className="relative w-10 h-10 mr-3"
       >
-        <Icon color={iconColor} size={20} />
+        <View className="w-10 h-10 rounded-full bg-surface-alt items-center justify-center">
+          <Icon color={iconColor} size={20} />
+        </View>
+        <View className="absolute -right-1 -bottom-1 rounded-full border-2 border-paper bg-paper">
+          <ChainLogo
+            chainId={entry.chainId}
+            testnet={getChainById(entry.chainId)?.testnet}
+            name={entry.chainName}
+            size={16}
+          />
+        </View>
       </View>
       <View className="flex-1">
-        <Text className="text-ink-primary text-base font-medium">
-          {directionLabel(direction)}
-        </Text>
-        <Text className="text-ink-muted text-xs mt-0.5">
-          {counterpartyPreposition(direction)} {shortAddress(counterparty)}
-        </Text>
+        <Text className="text-ink-primary text-base font-medium">{label}</Text>
+        <Text className="text-ink-muted text-xs mt-0.5">{subtitle}</Text>
       </View>
       <View className="items-end">
         <Text
-          className={`text-base font-medium ${isPending ? 'text-ink-muted' : 'text-ink-primary'}`}
+          className={`text-base font-medium ${
+            isPending ? 'text-ink-muted' : isFailed ? 'text-ink-3' : 'text-ink-primary'
+          }`}
+          style={isFailed ? styles.failedAmount : undefined}
         >
           {entry.valueFormatted}
         </Text>
@@ -153,6 +144,12 @@ export function TransactionRow({
           <View className="mt-0.5 px-2 py-0.5 rounded-rw-pill bg-semantic-warn/10">
             <Text className="text-semantic-warn text-xs font-medium">
               Pending
+            </Text>
+          </View>
+        ) : isFailed ? (
+          <View className="mt-0.5 px-2 py-0.5 rounded-rw-pill bg-semantic-danger/10">
+            <Text className="text-semantic-danger text-xs font-medium">
+              Failed
             </Text>
           </View>
         ) : (
