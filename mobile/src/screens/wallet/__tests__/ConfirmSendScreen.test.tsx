@@ -13,7 +13,9 @@
  * The chain comes from the route params: the screen pins Rust to it before
  * the preview, refuses to sign a preview built for another chain, and
  * executes on it. `Block` disables the primary action and offers a way
- * back to the form.
+ * back to the form. Rust refuses a blocked transfer before any preview
+ * exists (`BindingsError.Blocked` with the verdict's risk score and reason);
+ * the screen shows that refusal as the same block screen, without Retry.
  *
  * All state-changing interactions wrapped in `await act(async () => …)`
  * to avoid Jest's "import after teardown" microtask race (same pattern
@@ -34,6 +36,7 @@ import { mount as sharedMount } from '../../../testing/mount';
 import { getWalletHandle } from '../../../lib/walletHandle';
 import { toast } from '../../../components/Toast';
 import { useWalletStore } from '../../../stores/walletStore';
+import { palette } from '../../../theme/tokens';
 
 jest.mock('../../../lib/walletHandle', () => ({
   getWalletHandle: jest.fn(),
@@ -79,6 +82,10 @@ const SAMPLE_PREVIEW = {
   },
   explanation: 'Routed via Sepolia.',
 };
+
+/** What Rust's txguard summary says for a blocked transfer. */
+const RUST_BLOCK_REASON =
+  'BLOCKED — Address 0x97beed7ff45dfe2d5802686821a0196070cf1951 is flagged as a known scam/drainer.';
 
 const SAMPLE_OPERATION = {
   id: '0xoperationid',
@@ -245,7 +252,6 @@ describe('ConfirmSendScreen', () => {
   // observed on device 2026-08-31. The discriminating `kind` is carried in
   // `inner.kind` and was being dropped.
   it.each([
-    [SendErrorKind.Blocked, 'blocked'],
     [SendErrorKind.Routing, 'balance'],
     [SendErrorKind.Transaction, 'build'],
   ])('renders a readable message for send error kind %s', async (kind, word) => {
@@ -258,6 +264,20 @@ describe('ConfirmSendScreen', () => {
     const text = errorText(tree);
     expect(text).not.toContain('BindingsError');
     expect(text.toLowerCase()).toContain(word);
+  });
+
+  // The Blocked row of the table above moved here: a txguard block is no
+  // longer a `SendErrorKind` but its own bridge error with the verdict.
+  it('a Rust block shows its reason, never the raw bridge error name', async () => {
+    mountWithBridge({
+      previewSend: jest.fn().mockRejectedValue(
+        new BindingsError.Blocked({ riskScore: 97, reason: RUST_BLOCK_REASON }),
+      ),
+    });
+    const tree = await mount();
+    const badge = textUnder(findByA11y(tree, 'Verdict badge'));
+    expect(badge).not.toContain('BindingsError');
+    expect(badge).toContain(RUST_BLOCK_REASON);
   });
 
   it.each([
@@ -564,6 +584,45 @@ describe('ConfirmSendScreen', () => {
     await act(async () => {
       findByA11y(tree, 'Sending is blocked').props.onPress();
     });
+    expect(executeOperation).not.toHaveBeenCalled();
+  });
+
+  it('a transfer Rust refuses on a Block verdict gets the full block screen with its risk and reason, and no Retry', async () => {
+    const { setChainId, executeOperation } = mountWithBridge({
+      previewSend: jest.fn().mockRejectedValue(
+        new BindingsError.Blocked({ riskScore: 97, reason: RUST_BLOCK_REASON }),
+      ),
+    });
+    const tree = await mount();
+
+    expect(setChainId).toHaveBeenCalledWith(11155111n, { signal: expect.any(AbortSignal) });
+    expect(findByA11y(tree, 'Risk score').props.children).toBe('Risk 97 / 100');
+    const badge = textUnder(findByA11y(tree, 'Verdict badge'));
+    expect(badge).toContain('TxGuard security check');
+    expect(badge).toContain(RUST_BLOCK_REASON);
+    expect(findByA11y(tree, 'Sending is blocked').props.disabled).toBe(true);
+    expect(() => findByA11y(tree, 'Confirm send')).toThrow();
+    expect(() => findByA11y(tree, 'Retry preview')).toThrow();
+    expect(() => findByA11y(tree, 'Preview error')).toThrow();
+    // Danger tint of the whole screen, as for a Block verdict.
+    const tints = new Set(
+      tree.root
+        .findAll((n) => typeof n.props.style?.backgroundColor === 'string')
+        .map((n) => n.props.style.backgroundColor as string),
+    );
+    expect(
+      tints.has(palette.light.verdictTint.block) || tints.has(palette.dark.verdictTint.block),
+    ).toBe(true);
+
+    // Even a forced tap cannot send; "Change recipient" goes back.
+    await act(async () => {
+      findByA11y(tree, 'Sending is blocked').props.onPress();
+    });
+    expect(executeOperation).not.toHaveBeenCalled();
+    await act(async () => {
+      findByA11y(tree, 'Change recipient').props.onPress();
+    });
+    expect(mockGoBack).toHaveBeenCalledTimes(1);
     expect(executeOperation).not.toHaveBeenCalled();
   });
 

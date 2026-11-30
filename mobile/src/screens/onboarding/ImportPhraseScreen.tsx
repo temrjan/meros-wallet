@@ -23,8 +23,9 @@
  *       InvalidMnemonic → toast.error «check your words»
  *       other → toast.error generic
  *
- * Lock-back: ALLOWED per § 4.7 line 371 — back к Welcome OK (user may
- * change mind about import).
+ * Lock-back: ALLOWED per § 4.7 line 371 — back к the previous screen OK
+ * (user may change mind about import): Welcome in onboarding, or UnlockPin
+ * when opened through "Use recovery phrase" on the locked screen.
  *
  * @see crates/core/src/wallet.rs `import_from_mnemonic` + `create_wallet`
  *      remove_existing_keystores conflict — drives the walletAlreadyCreated

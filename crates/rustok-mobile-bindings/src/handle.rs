@@ -198,6 +198,19 @@ impl WalletHandle {
         self.wallet.lock().await;
     }
 
+    /// Delete the wallet from this device: its keystore and its onboarding
+    /// phrase file, and the keyring in memory. Irreversible — without the
+    /// recovery phrase the funds are lost. The app calls it only after the
+    /// owner confirmed the wipe, and before it erases the unlock secret.
+    ///
+    /// # Errors
+    ///
+    /// [`BindingsError::Wallet`] with `Storage` when a file cannot be
+    /// removed; the keystore then stays on disk and the wallet stays open.
+    pub async fn wipe_wallet(&self) -> Result<(), BindingsError> {
+        self.wallet.wipe_wallet().await.map_err(BindingsError::from)
+    }
+
     /// Create a new wallet. Returns the EIP-55 [`WalletId`].
     ///
     /// The mnemonic is encrypted at rest in `data_dir`; retrieve once via
@@ -446,7 +459,8 @@ impl WalletHandle {
     /// # Errors
     ///
     /// As [`preview_transaction`](Self::preview_transaction), plus
-    /// [`BindingsError::Send`] with `Blocked` if txguard verdict is Block.
+    /// [`BindingsError::Blocked`] with the risk score and reason if the
+    /// txguard verdict is Block.
     pub async fn send_transaction(
         &self,
         to: String,

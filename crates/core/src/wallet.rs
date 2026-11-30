@@ -26,6 +26,8 @@
 //!   wallet secret stays on disk. It uses the same password and scheme as
 //!   the keystore, so anyone able to decrypt it can already decrypt the
 //!   keystore itself.
+//! - [`WalletService::wipe_wallet`] removes the file together with the
+//!   keystore when the owner deletes the wallet from the device.
 //!
 //! ## Argon2id non-blocking
 //!
@@ -80,6 +82,7 @@
 //! PRESENT --lock / unlock------------> PRESENT (kept until the backup is made)
 //! PRESENT --reveal (success)---------> ABSENT  (file removed atomically)
 //! PRESENT --reveal (wrong password)--> PRESENT (preserved on failure)
+//! PRESENT --wipe_wallet--------------> ABSENT  (removed with the keystore)
 //! ABSENT  --reveal-------------------> MnemonicAlreadyRevealed (error)
 //! ```
 
@@ -109,8 +112,8 @@ const MIN_PASSWORD_LEN: usize = 8;
 /// - Created by [`WalletService::create_wallet`], which first removes any
 ///   file a previous wallet left behind.
 /// - Kept across [`WalletService::lock`] and [`WalletService::unlock`].
-/// - Removed by the first successful [`WalletService::reveal_mnemonic_for_onboarding`]
-///   or by [`WalletService::import_from_mnemonic`].
+/// - Removed by the first successful [`WalletService::reveal_mnemonic_for_onboarding`],
+///   by [`WalletService::import_from_mnemonic`] or by [`WalletService::wipe_wallet`].
 /// - For [`WalletService::import_from_mnemonic`] the file is never created
 ///   (the user already has the phrase and does not need an in-product reveal
 ///   helper).
@@ -223,6 +226,26 @@ impl WalletService {
     /// [`LocalKeyring`]'s `Drop` impl.
     pub async fn lock(&self) {
         *self.state.lock().await = None;
+    }
+
+    /// Delete the wallet from this device: remove the onboarding-mnemonic
+    /// file and every keystore file in `data_dir`, then drop the in-memory
+    /// keyring. Afterwards [`Self::has_wallet`] returns `false`.
+    ///
+    /// Irreversible: without the recovery phrase the funds of this wallet
+    /// are gone. Meant only for an explicit, confirmed "start over".
+    ///
+    /// The phrase file is removed first and the keystore last, so a failure
+    /// part-way returns the error with the keystore still on disk and the
+    /// keyring still in memory. Unlike the best-effort cleanup inside
+    /// [`Self::create_wallet`], every removal failure is reported: the
+    /// caller must not erase the unlock secret unless this returns `Ok`.
+    pub async fn wipe_wallet(&self) -> Result<(), WalletServiceError> {
+        let mut state = self.state.lock().await;
+        remove_onboarding_mnemonic(&self.data_dir)?;
+        delete_keystores(&self.data_dir)?;
+        *state = None;
+        Ok(())
     }
 
     /// Unlock the keystore from disk with `password`. Loads the keyring into
@@ -575,6 +598,23 @@ fn remove_existing_keystores(data_dir: &Path) -> Result<(), WalletServiceError> 
         if entry.path().extension().is_some_and(|ext| ext == "json") {
             // Best-effort: log and continue rather than aborting.
             let _ = std::fs::remove_file(entry.path());
+        }
+    }
+    Ok(())
+}
+
+/// Remove every `*.json` keystore in `data_dir`, stopping at the first file
+/// that cannot be removed. A missing directory counts as success.
+fn delete_keystores(data_dir: &Path) -> Result<(), WalletServiceError> {
+    let entries = match std::fs::read_dir(data_dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(WalletServiceError::from(e)),
+    };
+    for entry in entries {
+        let path = entry?.path();
+        if path.extension().is_some_and(|ext| ext == "json") {
+            std::fs::remove_file(&path)?;
         }
     }
     Ok(())
@@ -1023,6 +1063,71 @@ mod tests {
             second,
             "revealed phrase must belong to the new wallet, not the previous one"
         );
+    }
+
+    fn keystore_count(dir: &Path) -> usize {
+        std::fs::read_dir(dir)
+            .expect("read data dir")
+            .filter_map(Result::ok)
+            .filter(|e| e.path().extension().is_some_and(|ext| ext == "json"))
+            .count()
+    }
+
+    #[tokio::test]
+    async fn wipe_removes_keystore_and_phrase_file_and_closes_wallet() {
+        let (svc, tmp) = service();
+        let _ = svc.create_wallet(pwd()).await.expect("create");
+        assert_eq!(keystore_count(tmp.path()), 1);
+        assert!(tmp.path().join(ONBOARDING_MNEMONIC_FILE).exists());
+
+        svc.wipe_wallet().await.expect("wipe");
+
+        assert_eq!(keystore_count(tmp.path()), 0, "keystore must be removed");
+        assert!(
+            !tmp.path().join(ONBOARDING_MNEMONIC_FILE).exists(),
+            "onboarding phrase file must be removed"
+        );
+        assert!(!svc.has_wallet().await.expect("has_wallet"));
+        assert!(!svc.is_unlocked().await, "keyring must leave memory");
+        assert!(svc.current_signer().await.is_none());
+        assert!(matches!(
+            svc.unlock(pwd()).await,
+            Err(WalletServiceError::NoWalletFound)
+        ));
+    }
+
+    #[tokio::test]
+    async fn wipe_reports_a_keystore_it_cannot_remove_and_keeps_the_wallet_open() {
+        let (svc, tmp) = service();
+        let id = svc.create_wallet(pwd()).await.expect("create");
+        // A directory with a keystore name cannot be removed by
+        // `remove_file`, for any user, root included.
+        std::fs::create_dir(tmp.path().join("stuck.json")).expect("mkdir");
+
+        let result = svc.wipe_wallet().await;
+
+        assert!(matches!(result, Err(WalletServiceError::Storage(_))));
+        assert!(svc.has_wallet().await.expect("has_wallet"));
+        assert_eq!(
+            svc.current_address().await,
+            Some(id),
+            "a failed wipe must leave the wallet open"
+        );
+    }
+
+    #[tokio::test]
+    async fn failed_import_keeps_the_previous_wallet_and_its_phrase_file() {
+        let (svc, tmp) = service();
+        let id = svc.create_wallet(pwd()).await.expect("create");
+        svc.lock().await;
+        let bad_phrase = Zeroizing::new("abandon abandon".to_owned());
+
+        let result = svc.import_from_mnemonic(bad_phrase, pwd()).await;
+
+        assert!(matches!(result, Err(WalletServiceError::Keyring(_))));
+        assert_eq!(keystore_count(tmp.path()), 1);
+        assert!(tmp.path().join(ONBOARDING_MNEMONIC_FILE).exists());
+        assert_eq!(svc.unlock(pwd()).await.expect("unlock old wallet"), id);
     }
 
     #[tokio::test]

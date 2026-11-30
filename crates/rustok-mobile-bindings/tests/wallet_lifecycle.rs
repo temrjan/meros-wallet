@@ -156,6 +156,45 @@ async fn unlock_keeps_phrase_available_for_a_deferred_reveal() {
 }
 
 #[tokio::test]
+async fn wipe_wallet_leaves_no_wallet_and_no_phrase_behind() {
+    let dir = data_dir();
+    let h = handle(&dir);
+
+    let id = h.create_wallet(PASSWORD.into()).await.expect("create");
+    h.wipe_wallet().await.expect("wipe_wallet");
+
+    assert!(!h.has_wallet().await.expect("has_wallet after wipe"));
+    assert!(!h.is_wallet_unlocked().await);
+    assert!(h.get_current_address().await.is_none());
+    let reveal = h
+        .reveal_mnemonic_for_onboarding(id, PASSWORD.into())
+        .await
+        .expect_err("no phrase may survive the wipe");
+    assert!(matches!(
+        reveal,
+        BindingsError::Wallet {
+            kind: WalletErrorKind::MnemonicAlreadyRevealed
+        }
+    ));
+    let unlock = h
+        .unlock_wallet(PASSWORD.into())
+        .await
+        .expect_err("no keystore may survive the wipe");
+    assert!(matches!(
+        unlock,
+        BindingsError::Wallet {
+            kind: WalletErrorKind::NotFound
+        }
+    ));
+
+    // The device is ready for a fresh wallet.
+    h.create_wallet(PASSWORD.into())
+        .await
+        .expect("create after wipe");
+    assert!(h.has_wallet().await.expect("has_wallet after re-create"));
+}
+
+#[tokio::test]
 async fn has_wallet_pure_query_does_not_unlock() {
     let dir = data_dir();
     let h = handle(&dir);

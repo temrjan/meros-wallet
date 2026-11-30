@@ -18,8 +18,10 @@
  * throws с kind='crypto_failed' AND nativeMessage contains
  * 'Key permanently invalidated' (Android — typically after adding/removing
  * fingerprints или Face ID), we render а Recovery banner с CTA "Use
- * recovery phrase" → handle.lockWallet() + dispatch reset к Welcome.
- * Wallet NOT auto-wiped — user opts into а full ImportFlow восстановление.
+ * recovery phrase" → handle.lockWallet() + navigate to ImportPhrase, which
+ * lives in this same locked stack. Nothing is wiped: the old keystore stays
+ * until the import writes the new one, so an abandoned import leaves the
+ * old wallet and PIN as they were.
  *
  * **Argon2 spinner threshold (§ 5.1 line 483):** verifyPin can take
  * 200-500ms на mid-range Android. Below 200ms — no spinner (avoids
@@ -31,12 +33,10 @@
  * **Lock-back:** N/A — system-back exits the app on the root screen
  * (Android default). No BackHandler binding here.
  *
- * **Cross-stack reset to Welcome:** uses `CommonActions.reset` (Welcome
- * lives в OnboardingStackParamList, not LockedStackParamList — typed
- * `navigation.reset` would not compile). Whether the dispatched action
- * actually mounts WelcomeScreen depends on RootNavigator phase
- * transition; this is а known architectural seam — manual smoke
- * verification в M4.5 confirms end-to-end behavior.
+ * **Import stays in the locked branch:** the wallet phase remains `locked`
+ * while the owner types the phrase (Welcome is not used here — it clears
+ * the stored PIN on mount, which would break the old wallet if the import
+ * is abandoned).
  *
  * **Biometric unlock is a standalone auth path:** tapping "Unlock with
  * Fingerprint" authenticates directly against the device Keystore-bound
@@ -54,7 +54,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import * as Keychain from 'react-native-keychain';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CommonActions, useNavigation } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Button, Spinner, toast } from '../../components';
 import { PinPad } from '../../components/PinPad';
@@ -296,9 +296,7 @@ function UnlockPinScreen() {
       // Best-effort lock — proceed regardless. Wallet may already be
       // locked given the failure surface.
     }
-    navigation.dispatch(
-      CommonActions.reset({ index: 0, routes: [{ name: 'Welcome' }] }),
-    );
+    navigation.navigate('ImportPhrase');
   }
 
   async function handleBiometricUnlock(isAutoPrompt = false): Promise<void> {

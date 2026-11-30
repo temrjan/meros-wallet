@@ -133,10 +133,12 @@ jest.mock('../../../lib/unlockSecret', () => ({
 
 const mockRevealMnemonic = jest.fn();
 const mockLockWallet = jest.fn();
+const mockWipeWallet = jest.fn();
 jest.mock('../../../lib/walletHandle', () => ({
   getWalletHandle: () => ({
     revealMnemonicForOnboarding: mockRevealMnemonic,
     lockWallet: mockLockWallet,
+    wipeWallet: mockWipeWallet,
   }),
 }));
 
@@ -247,6 +249,7 @@ async function renderLostScreen(): Promise<renderer.ReactTestRenderer> {
 }
 
 function expectNothingWiped(): void {
+  expect(mockWipeWallet).toHaveBeenCalledTimes(0);
   expect(mockLockWallet).toHaveBeenCalledTimes(0);
   expect(mockWipeUnlockSecret).toHaveBeenCalledTimes(0);
   expect(mockClearAll).toHaveBeenCalledTimes(0);
@@ -266,6 +269,7 @@ describe('ShowPhraseScreen', () => {
     mockRetrieveUnlockSecret.mockResolvedValue('a'.repeat(64));
     mockRevealMnemonic.mockResolvedValue(TEST_MNEMONIC);
     mockLockWallet.mockResolvedValue(undefined);
+    mockWipeWallet.mockResolvedValue(undefined);
     mockWipeUnlockSecret.mockResolvedValue(undefined);
     mockRefreshWallet.mockResolvedValue(undefined);
     mockAlert.mockImplementation(() => {});
@@ -486,6 +490,7 @@ describe('ShowPhraseScreen', () => {
       'This will wipe your current wallet. Funds in this wallet will be lost. Continue?',
     );
     // Opening the dialog alone changes nothing.
+    expect(mockWipeWallet).toHaveBeenCalledTimes(0);
     expect(mockLockWallet).toHaveBeenCalledTimes(0);
     expect(mockWipeUnlockSecret).toHaveBeenCalledTimes(0);
     expect(mockClearAll).toHaveBeenCalledTimes(0);
@@ -495,6 +500,11 @@ describe('ShowPhraseScreen', () => {
       confirmCallback?.();
       await flushAll();
     });
+    // Rust deletes the wallet first; the secret goes only after that.
+    expect(mockWipeWallet).toHaveBeenCalledTimes(1);
+    expect(mockWipeWallet.mock.invocationCallOrder[0]).toBeLessThan(
+      mockWipeUnlockSecret.mock.invocationCallOrder[0] ?? -1,
+    );
     expect(mockLockWallet).toHaveBeenCalledTimes(1);
     expect(mockWipeUnlockSecret).toHaveBeenCalledTimes(1);
     expect(mockClearAll).toHaveBeenCalledTimes(1);
@@ -509,6 +519,42 @@ describe('ShowPhraseScreen', () => {
     expect(mockGetStorage().has('pinSetup.phraseBackupLost')).toBe(false);
     expect(mockGetStorage().has('pinSetup.phraseBackupPending')).toBe(false);
     expect(mockRevealMnemonic).toHaveBeenCalledTimes(0);
+  });
+
+  it('a wallet Rust fails to delete keeps its unlock secret, PIN and flags, and the owner sees an error', async () => {
+    usePinSetupStore.getState().setPhraseBackupLost(true);
+    usePinSetupStore.getState().setPinHash('$argon2id$v=19$m=65536,t=3,p=4$YWJj$ZGVm');
+    mockWipeWallet.mockRejectedValue(new Error('storage error'));
+    let confirmCallback: (() => void) | undefined;
+    mockAlert.mockImplementation((..._args: unknown[]) => {
+      const buttons = _args[2] as Array<{ text: string; onPress?: () => void }>;
+      confirmCallback = buttons.find((b) => b.text === 'Wipe and restart')?.onPress;
+    });
+    const tr = await renderLostScreen();
+    await act(async () => {
+      findByLabel(tr, 'Start over with new wallet').props.onPress();
+      await flushAll();
+    });
+    await act(async () => {
+      confirmCallback?.();
+      await flushAll();
+    });
+
+    expect(mockWipeWallet).toHaveBeenCalledTimes(1);
+    expect(mockToastError).toHaveBeenCalledWith(
+      expect.stringContaining('Could not delete this wallet'),
+    );
+    expect(mockLockWallet).toHaveBeenCalledTimes(0);
+    expect(mockWipeUnlockSecret).toHaveBeenCalledTimes(0);
+    expect(mockClearAll).toHaveBeenCalledTimes(0);
+    expect(mockReset).toHaveBeenCalledTimes(0);
+    expect(mockRefreshWallet).toHaveBeenCalledTimes(0);
+    expect(mockDispatch).not.toHaveBeenCalled();
+    expect(usePinSetupStore.getState().pinHash).toBe(
+      '$argon2id$v=19$m=65536,t=3,p=4$YWJj$ZGVm',
+    );
+    expect(mockGetStorage().get('pinSetup.phraseBackupPending')).toBe(true);
+    expect(mockGetStorage().get('pinSetup.phraseBackupLost')).toBe(true);
   });
 
   it.skip('Copy button -> Clipboard.setString с mnemonic + info toast', async () => {

@@ -8,6 +8,11 @@
 //! - Each `From` impl logs the source error with a stable `command`
 //!   tag so production debugging can correlate Rust logs with FFI
 //!   `BindingsError` returns at the mobile boundary.
+//! - One String does cross: the `reason` of [`BindingsError::Blocked`].
+//!   It is txguard's own summary of its verdict (the top finding's
+//!   description), the same text that already crosses inside
+//!   `VerdictDto.findings` of a preview — rule output about the
+//!   transaction, never key material.
 
 use rustok_core::account::AccountError;
 use rustok_core::account::delegation::DelegationError;
@@ -33,6 +38,17 @@ pub enum BindingsError {
     Send {
         /// Specific send error variant.
         kind: SendErrorKind,
+    },
+
+    /// txguard verdict blocked the transaction. Rust refuses it before any
+    /// route is built or anything is signed; the fields let the app show
+    /// why.
+    #[error("blocked by txguard (risk score {risk_score})")]
+    Blocked {
+        /// Risk score of the verdict, 0-100.
+        risk_score: u8,
+        /// txguard's summary of the verdict (its top finding).
+        reason: String,
     },
 
     /// RPC / chain communication errors.
@@ -117,9 +133,6 @@ pub enum WalletErrorKind {
 /// Send / transaction error variants.
 #[derive(Debug, thiserror::Error, uniffi::Enum)]
 pub enum SendErrorKind {
-    /// txguard verdict blocked the transaction.
-    #[error("blocked by txguard")]
-    Blocked,
     /// Routing failed (no chain with sufficient balance).
     #[error("routing failed")]
     Routing,
@@ -300,9 +313,7 @@ impl From<SendError> for BindingsError {
     fn from(e: SendError) -> Self {
         tracing::error!(error = ?e, "SendError → BindingsError");
         match e {
-            SendError::Blocked { .. } => Self::Send {
-                kind: SendErrorKind::Blocked,
-            },
+            SendError::Blocked { risk_score, reason } => Self::Blocked { risk_score, reason },
             SendError::Routing(_) => Self::Send {
                 kind: SendErrorKind::Routing,
             },

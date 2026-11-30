@@ -50,11 +50,16 @@ export type OnboardingStackParamList = {
   ImportPhrase: undefined;                       // M4.3 production
 };
 
-// Locked stack — UnlockPin placeholder for M3 (rendered when the user
-// has a wallet but it is locked). Phase 4 may add biometric-retry or
-// PIN-reset routes here.
+// Locked stack — rendered when the user has a wallet but it is locked.
+// "Use recovery phrase" on UnlockPin continues here with the import screens
+// of the onboarding stack (same screens, same params). Nothing is deleted on
+// the way: the old keystore stays until the import writes the new one, so
+// backing out leaves the old wallet and PIN working.
 export type LockedStackParamList = {
   UnlockPin: undefined;
+  ImportPhrase: OnboardingStackParamList['ImportPhrase'];
+  CreatePin: OnboardingStackParamList['CreatePin'];
+  ConfirmPin: OnboardingStackParamList['ConfirmPin'];
 };
 
 // Backup-phrase modal stack — the only place the recovery phrase is shown.

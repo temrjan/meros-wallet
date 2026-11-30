@@ -31,6 +31,9 @@
  *   - `step === 'reveal_unavailable'` → render the lost-phrase warning with
  *     a safe exit ("Keep using this wallet": back to Tabs, nothing wiped)
  *     and a destructive "Start over with new wallet" behind a confirmation.
+ *     Confirming deletes the wallet in Rust (keystore + phrase file) BEFORE
+ *     anything else; if that fails the owner sees an error and the unlock
+ *     secret, PIN and flags stay, so the wallet still on disk still opens.
  *
  * **Clipboard hygiene:**
  *   - `Clipboard.setString(mnemonic)` on copy press.
@@ -213,6 +216,17 @@ function ShowPhraseScreen() {
   async function wipeAndReset(): Promise<void> {
     // Same latch as in `keepUsingWallet`: no reveal after the wipe starts.
     revealStarted.current = true;
+    // The wallet leaves the disk first. Erasing the unlock secret or the PIN
+    // while the keystore is still there would lock its owner out of it, so a
+    // failed delete stops here with everything else untouched.
+    try {
+      await getWalletHandle().wipeWallet();
+    } catch {
+      toast.error(
+        'Could not delete this wallet. It still works with your PIN — try again.',
+      );
+      return;
+    }
     try {
       await getWalletHandle().lockWallet();
     } catch {

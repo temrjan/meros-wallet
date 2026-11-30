@@ -69,6 +69,14 @@
  *     secondary "Change recipient" that goes back to the form, and a
  *     danger-tinted screen
  *
+ * - **Rust refuses a blocked transfer.** `previewSend` does not return a
+ *   preview with a `Block` verdict: Rust stops before routing and throws
+ *   `BindingsError.Blocked` with the verdict's risk score and reason. The
+ *   screen shows that as the same full block screen (tint, TxGuard card
+ *   with `Risk N / 100` and the reason, disabled "Sending is blocked",
+ *   "Change recipient") and offers no Retry — a retry would be refused
+ *   again for the same recipient and amount.
+ *
  * - **Post-broadcast UX.** Toast with truncated tx hash and in-app
  *   handoff to the Activity tab (tapping a row in Activity opens the
  *   chain explorer on demand without yanking the user out of the wallet
@@ -88,6 +96,7 @@ import {
   BindingsError,
   RpcErrorKind,
   SendErrorKind,
+  type FindingDto,
   type SendPreview,
 } from 'react-native-rustok-bridge';
 import { Button } from '../../components/Button';
@@ -114,6 +123,8 @@ const STATUS_POLL_INTERVAL_MS = 2_000;
 type PreviewState =
   | { status: 'loading' }
   | { status: 'ready'; preview: SendPreview }
+  // Rust refused the transfer on a txguard `Block` verdict (no preview).
+  | { status: 'blocked'; riskScore: number; reason: string }
   | { status: 'error'; message: string };
 
 function isAbortError(e: unknown): boolean {
@@ -140,8 +151,6 @@ function previewErrorMessage(e: unknown): string {
 
   if (e instanceof BindingsError.Send) {
     switch (e.inner.kind) {
-      case SendErrorKind.Blocked:
-        return 'TxGuard blocked this transaction. (send/blocked)';
       case SendErrorKind.Routing:
         return 'No network has enough balance to cover this amount and fee. (send/routing)';
       case SendErrorKind.Transaction:
@@ -247,6 +256,59 @@ function primaryLabel(action: ActionDto | undefined): string {
   }
 }
 
+interface VerdictCardProps {
+  action: ActionDto;
+  riskScore: number;
+  description: string;
+  findings: readonly FindingDto[];
+}
+
+function VerdictCard({ action, riskScore, description, findings }: VerdictCardProps) {
+  return (
+    <View
+      accessibilityLabel="Verdict badge"
+      className={`mx-6 mt-4 rounded-2xl border p-3 ${verdictBannerClasses(action)}`}
+    >
+      <Text className="text-ink-muted text-xs uppercase tracking-wide mb-1">
+        TxGuard security check
+      </Text>
+      <Text className="text-ink-primary text-sm font-semibold mb-2">
+        {verdictHeadline(action)}
+      </Text>
+      <View className="h-1.5 rounded-full bg-ink-muted/20 overflow-hidden">
+        <View
+          className={`h-full rounded-full ${verdictMeterClass(action)}`}
+          style={{
+            width: `${Math.max(0, Math.min(100, riskScore))}%`,
+          }}
+        />
+      </View>
+      <Text
+        accessibilityLabel="Risk score"
+        className="text-ink-muted text-xs font-mono mt-1 mb-2"
+      >
+        {`Risk ${riskScore} / 100`}
+      </Text>
+      <Text className="text-ink-muted text-xs">{description}</Text>
+      {findings.length > 0 && (
+        <View className="mt-2">
+          {findings.map((finding, idx) => (
+            <Text
+              // Composite key — two findings sharing the same
+              // rule id would collide on `key={finding.rule}`
+              // alone and trip a React duplicate-key warning.
+              key={`${finding.rule}-${idx.toString()}`}
+              className="text-ink-muted text-xs"
+            >
+              • {finding.description}
+            </Text>
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}
+
 interface RowProps {
   label: string;
   value: string;
@@ -320,7 +382,15 @@ function ConfirmSendScreen() {
       }
       setPreview({ status: 'ready', preview: result });
     } catch (e: unknown) {
-      setPreview({ status: 'error', message: previewErrorMessage(e) });
+      if (e instanceof BindingsError.Blocked) {
+        setPreview({
+          status: 'blocked',
+          riskScore: e.inner.riskScore,
+          reason: e.inner.reason,
+        });
+      } else {
+        setPreview({ status: 'error', message: previewErrorMessage(e) });
+      }
     } finally {
       clearTimeout(timeoutHandle);
     }
@@ -403,8 +473,13 @@ function ConfirmSendScreen() {
     }
   }, [isBroadcasting, preview, to, amountWei, navigation, refresh, sendChainId]);
 
-  const verdictAction =
-    preview.status === 'ready' ? preview.preview.verdict.action : undefined;
+  // A Rust refusal reads as a `Block` verdict everywhere below.
+  const verdictAction: ActionDto | undefined =
+    preview.status === 'ready'
+      ? preview.preview.verdict.action
+      : preview.status === 'blocked'
+        ? ActionDto.Block
+        : undefined;
   const isBlocked = verdictAction === ActionDto.Block;
 
   const confirmDisabled = isBroadcasting || preview.status !== 'ready' || isBlocked;
@@ -475,49 +550,30 @@ function ConfirmSendScreen() {
                 value={formatWeiToEth(preview.preview.route.estimatedCostWei)}
               />
             </View>
-            <View
-              accessibilityLabel="Verdict badge"
-              className={`mx-6 mt-4 rounded-2xl border p-3 ${verdictBannerClasses(preview.preview.verdict.action)}`}
-            >
-              <Text className="text-ink-muted text-xs uppercase tracking-wide mb-1">
-                TxGuard security check
-              </Text>
-              <Text className="text-ink-primary text-sm font-semibold mb-2">
-                {verdictHeadline(preview.preview.verdict.action)}
-              </Text>
-              <View className="h-1.5 rounded-full bg-ink-muted/20 overflow-hidden">
-                <View
-                  className={`h-full rounded-full ${verdictMeterClass(preview.preview.verdict.action)}`}
-                  style={{
-                    width: `${Math.max(0, Math.min(100, preview.preview.verdict.riskScore))}%`,
-                  }}
-                />
-              </View>
-              <Text
-                accessibilityLabel="Risk score"
-                className="text-ink-muted text-xs font-mono mt-1 mb-2"
-              >
-                {`Risk ${preview.preview.verdict.riskScore} / 100`}
-              </Text>
-              <Text className="text-ink-muted text-xs">
-                {preview.preview.verdict.description}
-              </Text>
-              {preview.preview.verdict.findings.length > 0 && (
-                <View className="mt-2">
-                  {preview.preview.verdict.findings.map((finding, idx) => (
-                    <Text
-                      // Composite key — two findings sharing the same
-                      // rule id would collide on `key={finding.rule}`
-                      // alone and trip a React duplicate-key warning.
-                      key={`${finding.rule}-${idx.toString()}`}
-                      className="text-ink-muted text-xs"
-                    >
-                      • {finding.description}
-                    </Text>
-                  ))}
-                </View>
+            <VerdictCard
+              action={preview.preview.verdict.action}
+              riskScore={preview.preview.verdict.riskScore}
+              description={preview.preview.verdict.description}
+              findings={preview.preview.verdict.findings}
+            />
+          </View>
+        )}
+
+        {preview.status === 'blocked' && (
+          <View>
+            <View className="mx-6 mt-6 rounded-2xl bg-surface-card p-4">
+              <Row label="To" value={truncateAddress(to)} mono />
+              <Row label="Amount" value={formatWeiToEth(amountWei)} />
+              {sendChainId !== undefined && (
+                <Row label="Network" value={chainLabel(sendChainId)} />
               )}
             </View>
+            <VerdictCard
+              action={ActionDto.Block}
+              riskScore={preview.riskScore}
+              description={preview.reason}
+              findings={[]}
+            />
           </View>
         )}
       </ScrollView>
