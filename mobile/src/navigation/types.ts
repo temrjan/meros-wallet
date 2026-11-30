@@ -42,8 +42,8 @@ export type OnboardingStackParamList = {
   Welcome: undefined;
   // M4.3 added `walletAlreadyCreated` — set by ImportPhraseScreen after
   // successful wallet import to gate the subsequent PIN-setup atomic commit
-  // (skip Rust createWallet step which would wipe the imported keystore via
-  // `remove_existing_keystores`). Default behavior (Create flow) leaves
+  // (skip Rust createWallet step, which would replace the imported keystore
+  // with a new wallet). Default behavior (Create flow) leaves
   // the flag undefined → falsy → unchanged commit sequence.
   CreatePin: { walletAlreadyCreated?: boolean } | undefined;  // M2.4 production; M4.3 extended params
   ConfirmPin: { expectedHash: string; walletAlreadyCreated?: boolean };  // M2.5 production; M4.3 extended params
@@ -53,8 +53,10 @@ export type OnboardingStackParamList = {
 // Locked stack — rendered when the user has a wallet but it is locked.
 // "Use recovery phrase" on UnlockPin continues here with the import screens
 // of the onboarding stack (same screens, same params). Nothing is deleted on
-// the way: the old keystore stays until the import writes the new one, so
-// backing out leaves the old wallet and PIN working.
+// the way: Rust removes the old keystore only after it has written the new
+// one, and the old unlock records are replaced only after that, when the new
+// PIN is confirmed. Backing out before the import is written leaves the old
+// wallet and PIN working.
 export type LockedStackParamList = {
   UnlockPin: undefined;
   ImportPhrase: OnboardingStackParamList['ImportPhrase'];

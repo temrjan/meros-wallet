@@ -44,10 +44,20 @@ interface OnboardingStore {
    * an app restart drops it, which is the intended "ask once" behaviour.
    */
   promptBackupOnUnlock: boolean;
+  /**
+   * The unlock secret of a wallet imported over a locked one, from the
+   * moment its keystore is on disk until `ConfirmPinScreen` has written it
+   * to both unlock records. Set only by `ImportPhraseScreen` in the locked
+   * stack; `null` otherwise. In memory only: if the app stops in between,
+   * the old records no longer match the keystore, the recovery banner
+   * stays, and the owner imports the phrase again.
+   */
+  replacementSecret: string | null;
   setMnemonicRevealed: (walletId: string, mnemonic: string) => void;
   setRevealUnavailable: (walletId: string) => void;
   clearMnemonic: () => void;
   setPromptBackupOnUnlock: (value: boolean) => void;
+  setReplacementSecret: (secret: string | null) => void;
   /** Returns the pending prompt request and clears it in the same step. */
   consumePromptBackupOnUnlock: () => boolean;
   reset: () => void;
@@ -56,16 +66,23 @@ interface OnboardingStore {
 export const useOnboardingStore = create<OnboardingStore>((set, get) => ({
   state: { step: 'idle' },
   promptBackupOnUnlock: false,
+  replacementSecret: null,
   setMnemonicRevealed: (walletId, mnemonic) =>
     set({ state: { step: 'mnemonic_revealed', walletId, mnemonic } }),
   setRevealUnavailable: (walletId) =>
     set({ state: { step: 'reveal_unavailable', walletId } }),
   clearMnemonic: () => set({ state: { step: 'done' } }),
   setPromptBackupOnUnlock: (value) => set({ promptBackupOnUnlock: value }),
+  setReplacementSecret: (secret) => set({ replacementSecret: secret }),
   consumePromptBackupOnUnlock: () => {
     const requested = get().promptBackupOnUnlock;
     if (requested) set({ promptBackupOnUnlock: false });
     return requested;
   },
-  reset: () => set({ state: { step: 'idle' }, promptBackupOnUnlock: false }),
+  reset: () =>
+    set({
+      state: { step: 'idle' },
+      promptBackupOnUnlock: false,
+      replacementSecret: null,
+    }),
 }));

@@ -5,10 +5,11 @@
  * (`hasWallet && !isUnlocked`). Starts at UnlockPin. "Use recovery phrase"
  * there continues in this same stack with the import screens of onboarding
  * (ImportPhrase → CreatePin → ConfirmPin): the wallet phase stays `locked`
- * while the owner types the phrase, so backing out returns to UnlockPin and
- * the old wallet and PIN keep working. A finished import commits the new
- * PIN, the wallet store refreshes to `unlocked`, and RootNavigator swaps to
- * the unlocked branch.
+ * while the owner types the phrase, so backing out before the import is
+ * written returns to UnlockPin with the old wallet and PIN working. A
+ * finished import commits the new PIN and replaces the old unlock records,
+ * the wallet store refreshes to `unlocked`, and RootNavigator swaps to the
+ * unlocked branch.
  *
  * Wrapping the screens in their own stack (instead of rendering them bare
  * under `NavigationContainer`) keeps the `useNavigation` invariant satisfied
