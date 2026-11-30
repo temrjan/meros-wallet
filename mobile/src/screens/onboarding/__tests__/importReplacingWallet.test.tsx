@@ -47,10 +47,15 @@ const mockNavigationObj = { navigate: mockNavigate, goBack: jest.fn() };
 const mockRouteObj = {
   params: { expectedHash: '$argon2id$stub', walletAlreadyCreated: true },
 };
-jest.mock('@react-navigation/native', () => ({
-  useNavigation: () => mockNavigationObj,
-  useRoute: () => mockRouteObj,
-}));
+jest.mock('@react-navigation/native', () => {
+  const ReactActual = jest.requireActual<typeof React>('react');
+  return {
+    useNavigation: () => mockNavigationObj,
+    useRoute: () => mockRouteObj,
+    // The screen is focused once, when it mounts.
+    useFocusEffect: (cb: () => void) => ReactActual.useEffect(cb, []),
+  };
+});
 
 // The PIN hash check is not what this file is about.
 jest.mock('../../../lib/pinHash', () => ({
@@ -121,7 +126,9 @@ import {
   retrieveUnlockSecret,
   storePinRecord,
 } from '../../../lib/unlockSecret';
+import * as unlockSecret from '../../../lib/unlockSecret';
 import { useOnboardingStore } from '../../../stores/onboardingStore';
+import { usePinSetupStore } from '../../../stores/pinSetupStore';
 import { useWalletStore } from '../../../stores/walletStore';
 
 const keychainMock = Keychain as unknown as {
@@ -130,6 +137,7 @@ const keychainMock = Keychain as unknown as {
 };
 
 const BIOMETRIC_SERVICE = 'com.rustok.unlock';
+const PIN_SERVICE = 'com.rustok.unlock.pin';
 const OLD_SECRET = 'ab'.repeat(32);
 const OLD_PIN = '111111';
 const NEW_PIN = '222222';
@@ -298,6 +306,45 @@ describe('importing a recovery phrase over a locked wallet', () => {
     );
     expect(useOnboardingStore.getState().replacementSecret).toBeNull();
     expect(useWalletStore.getState().phase).toBe('unlocked');
+  });
+
+  // ConfirmPin writes the PIN record, then the PIN hash, and only then the
+  // biometric record. While the PIN path does not match the new keystore,
+  // the old, invalidated biometric record is what keeps "Use recovery
+  // phrase" on the locked screen, so it must survive a failed PIN write.
+  it('a PIN record that cannot be written leaves the biometric record alone', async () => {
+    const OLD_PIN_HASH = '$argon2id$old';
+    usePinSetupStore.getState().setPinHash(OLD_PIN_HASH);
+    keychainMock.__invalidateKey(BIOMETRIC_SERVICE);
+    await submitValidPhrase();
+    const secret = importedSecret();
+    const replaceBiometric = jest.spyOn(unlockSecret, 'replaceBiometricSecret');
+    const mockedSet = Keychain.setGenericPassword;
+    jest
+      .spyOn(Keychain, 'setGenericPassword')
+      .mockImplementation(async (username, password, options) => {
+        if (options?.service === PIN_SERVICE) {
+          throw Object.assign(new Error('Wrapped error: write failed'), {
+            code: 'E_CRYPTO_FAILED',
+          });
+        }
+        return mockedSet(username, password, options);
+      });
+
+    await confirmNewPin();
+
+    expect(mockToastError).toHaveBeenCalledWith(
+      'Could not save secure key. Please try again.',
+    );
+    expect(replaceBiometric).not.toHaveBeenCalled();
+    await expectOldRecordsUntouched();
+    expect(usePinSetupStore.getState().pinHash).toBe(OLD_PIN_HASH);
+    // The imported keystore stays on disk: PIN setup can be retried with it.
+    expect(useOnboardingStore.getState().replacementSecret).toBe(secret);
+    expect(mockNavigate).toHaveBeenLastCalledWith('CreatePin', {
+      walletAlreadyCreated: true,
+    });
+    expect(useWalletStore.getState().phase).toBe('locked');
   });
 });
 

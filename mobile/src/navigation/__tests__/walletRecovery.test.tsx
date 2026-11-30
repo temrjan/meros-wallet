@@ -4,8 +4,9 @@
  * "Use recovery phrase" on the locked screen.
  *
  * Runs the real NavigationContainer, RootNavigator, the locked, onboarding
- * and unlocked navigators, ShowPhraseScreen, UnlockPinScreen and
- * ImportPhraseScreen, with the real wallet, onboarding and PIN-setup stores.
+ * and unlocked navigators, ShowPhraseScreen, UnlockPinScreen,
+ * ImportPhraseScreen, CreatePinScreen and ConfirmPinScreen, with the real
+ * wallet, onboarding and PIN-setup stores.
  * TabsNavigator is stubbed (it would pull in WalletScreen → HomeBanner →
  * balance UI, covered elsewhere).
  *
@@ -70,6 +71,9 @@ jest.mock('../../lib/walletHandle', () => ({
 const mockRetrieveUnlockSecret = jest.fn();
 const mockWipeUnlockSecret = jest.fn();
 const mockGetOrCreateUnlockSecret = jest.fn();
+const mockGenerateUnlockSecret = jest.fn();
+const mockStorePinRecord = jest.fn();
+const mockReplaceBiometricSecret = jest.fn();
 jest.mock('../../lib/unlockSecret', () => {
   class MockUnlockSecretException extends Error {
     override readonly name = 'UnlockSecretException';
@@ -93,8 +97,12 @@ jest.mock('../../lib/unlockSecret', () => {
     wipeUnlockSecret: (...args: unknown[]) => mockWipeUnlockSecret(...args),
     getOrCreateUnlockSecret: (...args: unknown[]) =>
       mockGetOrCreateUnlockSecret(...args),
+    generateUnlockSecret: (...args: unknown[]) =>
+      mockGenerateUnlockSecret(...args),
     unlockSecretViaPin: jest.fn(),
-    storePinRecord: jest.fn(),
+    storePinRecord: (...args: unknown[]) => mockStorePinRecord(...args),
+    replaceBiometricSecret: (...args: unknown[]) =>
+      mockReplaceBiometricSecret(...args),
     UnlockSecretException: MockUnlockSecretException,
   };
 });
@@ -111,6 +119,8 @@ const { UnlockSecretException: MockedException } = jest.requireMock(
 
 import * as Keychain from 'react-native-keychain';
 import RootNavigator from '../RootNavigator';
+import ConfirmPinScreen from '../../screens/onboarding/ConfirmPinScreen';
+import CreatePinScreen from '../../screens/onboarding/CreatePinScreen';
 import { useOnboardingStore } from '../../stores/onboardingStore';
 import { usePinSetupStore } from '../../stores/pinSetupStore';
 import { useWalletStore } from '../../stores/walletStore';
@@ -163,6 +173,95 @@ async function mountApp(): Promise<{
     await flushAll();
   });
   return { tr, ref };
+}
+
+const VALID_MNEMONIC =
+  'abandon ability able about above absent absorb abstract absurd abuse access accident';
+const FIRST_SECRET = 'c1'.repeat(32);
+const SECOND_SECRET = 'c2'.repeat(32);
+const NEW_PIN = '222222';
+
+/** A locked wallet whose biometric record the device has invalidated. */
+function lockedWithInvalidatedBiometrics(): void {
+  mockRust.keystoreOnDisk = true;
+  mockRust.unlocked = false;
+  keychainMock.__setNextBiometryType('Fingerprint');
+  mockRetrieveUnlockSecret.mockRejectedValue(
+    new MockedException(
+      'crypto_failed',
+      undefined,
+      'Key permanently invalidated',
+    ),
+  );
+}
+
+async function openImportFromLockedScreen(
+  tr: renderer.ReactTestRenderer,
+): Promise<void> {
+  await act(async () => {
+    pressable(tr, 'Use recovery phrase').props.onPress();
+    await flushAll();
+  });
+  const input = tr.root.findAll(
+    (n) =>
+      n.props?.accessibilityLabel ===
+        'Recovery phrase, 12 words separated by spaces' &&
+      typeof n.props?.onChangeText === 'function',
+  )[0];
+  await act(async () => {
+    input?.props.onChangeText(VALID_MNEMONIC);
+    await flushAll();
+  });
+}
+
+async function pressRestore(tr: renderer.ReactTestRenderer): Promise<void> {
+  await act(async () => {
+    pressable(tr, 'Restore wallet from recovery phrase').props.onPress();
+    await flushAll();
+  });
+}
+
+/** What the owner sees on the import screen: busy overlay, input, button. */
+function importScreenState(tr: renderer.ReactTestRenderer) {
+  const input = tr.root.findAll(
+    (n) =>
+      n.props?.accessibilityLabel ===
+        'Recovery phrase, 12 words separated by spaces' &&
+      typeof n.props?.onChangeText === 'function',
+  )[0];
+  const restore = pressable(tr, 'Restore wallet from recovery phrase');
+  return {
+    busyOverlay:
+      tr.root.findAll((n) => n.props?.accessibilityLabel === 'Importing wallet')
+        .length > 0,
+    inputEditable: input?.props.editable,
+    restoreDisabled: restore.props.disabled,
+  };
+}
+
+/** Type `pin` on the PIN pad of the mounted `screen`. */
+async function enterPin(
+  tr: renderer.ReactTestRenderer,
+  screen: React.ComponentType,
+  pin: string,
+): Promise<void> {
+  const root = tr.root.findByType(screen);
+  for (const digit of pin) {
+    await act(async () => {
+      root
+        .findAll(
+          (n) =>
+            n.props?.accessibilityLabel === `Digit ${digit}` &&
+            typeof n.props?.onPress === 'function',
+        )[0]
+        ?.props.onPress();
+      await flushAll();
+    });
+  }
+  await act(async () => {
+    await flushAll();
+    await flushAll();
+  });
 }
 
 describe('wallet recovery paths', () => {
@@ -282,5 +381,86 @@ describe('wallet recovery paths', () => {
     expect(mockWipeUnlockSecret).toHaveBeenCalledTimes(0);
     expect(usePinSetupStore.getState().pinHash).toBe(PIN_HASH);
     expect(mockRust.keystoreOnDisk).toBe(true);
+  });
+
+  it('a second press while the import runs starts no second import', async () => {
+    lockedWithInvalidatedBiometrics();
+    let finishImport!: (address: string) => void;
+    mockGenerateUnlockSecret.mockReturnValue(FIRST_SECRET);
+    mockHandle.importWalletFromMnemonic.mockImplementation(
+      () =>
+        new Promise<string>((resolve) => {
+          finishImport = resolve;
+        }),
+    );
+
+    const { tr, ref } = await mountApp();
+    await openImportFromLockedScreen(tr);
+    await pressRestore(tr);
+
+    expect(importScreenState(tr)).toEqual({
+      busyOverlay: true,
+      inputEditable: false,
+      restoreDisabled: true,
+    });
+    // The screen's own handler, as a press that got through would call it.
+    await pressRestore(tr);
+    expect(mockHandle.importWalletFromMnemonic).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      finishImport(ADDRESS);
+      await flushAll();
+    });
+    expect(currentRouteName(ref)).toBe('CreatePin');
+    expect(mockHandle.importWalletFromMnemonic).toHaveBeenCalledTimes(1);
+  });
+
+  it('back from CreatePin after an import, the import screen works again and the new PIN seals the last import', async () => {
+    lockedWithInvalidatedBiometrics();
+    mockGenerateUnlockSecret
+      .mockReturnValueOnce(FIRST_SECRET)
+      .mockReturnValueOnce(SECOND_SECRET);
+    // Rust leaves the imported wallet unlocked.
+    mockHandle.importWalletFromMnemonic.mockImplementation(async () => {
+      mockRust.unlocked = true;
+      return ADDRESS;
+    });
+    mockStorePinRecord.mockResolvedValue(undefined);
+    mockReplaceBiometricSecret.mockResolvedValue(undefined);
+
+    const { tr, ref } = await mountApp();
+    await openImportFromLockedScreen(tr);
+    await pressRestore(tr);
+    expect(currentRouteName(ref)).toBe('CreatePin');
+
+    // The owner goes back from CreatePin to the import screen, which the
+    // stack kept mounted underneath.
+    await act(async () => {
+      ref.goBack();
+      await flushAll();
+    });
+    expect(currentRouteName(ref)).toBe('ImportPhrase');
+    expect(importScreenState(tr)).toEqual({
+      busyOverlay: false,
+      inputEditable: true,
+      restoreDisabled: false,
+    });
+
+    // The phrase is still there; importing it again goes through.
+    await pressRestore(tr);
+    expect(currentRouteName(ref)).toBe('CreatePin');
+    expect(
+      mockHandle.importWalletFromMnemonic.mock.calls.map((call) => call[1]),
+    ).toEqual([FIRST_SECRET, SECOND_SECRET]);
+
+    await enterPin(tr, CreatePinScreen, NEW_PIN);
+    expect(currentRouteName(ref)).toBe('ConfirmPin');
+    await enterPin(tr, ConfirmPinScreen, NEW_PIN);
+
+    // Both unlock records get the secret of the keystore now on disk.
+    expect(mockStorePinRecord.mock.calls).toEqual([[SECOND_SECRET, NEW_PIN]]);
+    expect(mockReplaceBiometricSecret.mock.calls).toEqual([[SECOND_SECRET]]);
+    expect(useOnboardingStore.getState().replacementSecret).toBeNull();
+    expect(useWalletStore.getState().phase).toBe('unlocked');
   });
 });

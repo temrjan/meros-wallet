@@ -23,8 +23,10 @@
  * stays usable: the PIN opens the wallet through its own record, which a
  * biometric change does not touch, and the biometric button is hidden. Nothing
  * is wiped: the old keystore stays until the import writes the new one, and
- * the old unlock records until the new PIN is confirmed after that, so an
- * abandoned import leaves the old wallet and PIN as they were.
+ * the old unlock records until the new PIN is confirmed after that. Backing
+ * out before the import is written leaves the old wallet and PIN as they
+ * were; once it is written, neither the old PIN nor the old biometric record
+ * opens the wallet until ConfirmPin writes the new records.
  *
  * **Argon2 spinner threshold (§ 5.1 line 483):** verifyPin can take
  * 200-500ms на mid-range Android. Below 200ms — no spinner (avoids

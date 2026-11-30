@@ -9,9 +9,12 @@
  * to avoid dangling Promise → component-unmount race per § 4.3
  * line 326.
  *
- * No state persisted yet — only after ConfirmPin match (M2.5 atomic
- * commit). Lock-back to the previous screen is allowed: no Keychain entry, no
- * MMKV writes, no wallet on disk to clean up. Cancellation pattern
+ * No state persisted here — only after ConfirmPin match (M2.5 atomic
+ * commit). Lock-back to the previous screen is allowed: this screen writes
+ * no Keychain entry and no MMKV value, so it leaves nothing to clean up. In
+ * the create flow no wallet is on disk yet; in the import flow the imported
+ * keystore already is, and going back lets the owner import again.
+ * Cancellation pattern
  * uses а mounted-ref flag (rather than AbortController forwarded to
  * the native Argon2 call — `react-native-argon2` doesn't expose а
  * cancellation primitive); late resolutions are discarded.

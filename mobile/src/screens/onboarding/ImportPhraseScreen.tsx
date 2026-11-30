@@ -39,17 +39,20 @@
  *
  * Lock-back: ALLOWED per § 4.7 line 371 — back к the previous screen OK
  * (user may change mind about import): Welcome in onboarding, or UnlockPin
- * when opened through "Use recovery phrase" on the locked screen.
+ * when opened through "Use recovery phrase" on the locked screen. Back from
+ * CreatePin returns here with the phrase still entered and the screen
+ * usable; importing again replaces the keystore once more, and over a
+ * locked wallet the latest import's secret is the one ConfirmPin writes.
  *
  * @see crates/core/src/wallet.rs `import_from_mnemonic` + `create_wallet`:
  *      either replaces the wallet on disk — drives the walletAlreadyCreated
  *      flag through CreatePin → ConfirmPin.
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
   BindingsError,
@@ -121,6 +124,17 @@ function ImportPhraseScreen() {
 
   const validation = useMemo<ValidationResult>(() => validate(phrase), [phrase]);
 
+  // A finished import leaves this screen mounted under CreatePin with
+  // `isImporting` still set, so it stays blocked while PIN setup is on top.
+  // The owner may come back here (back from CreatePin): focus clears the flag
+  // and the phrase can be imported again. While an import runs the screen
+  // is already focused, so this does not unblock a second press.
+  useFocusEffect(
+    useCallback(() => {
+      setIsImporting(false);
+    }, []),
+  );
+
   // Show error only after user typed something — keeps empty initial
   // state quiet. Per Captain spec: "≥1 word OR submit attempt".
   const showError =
@@ -150,7 +164,8 @@ function ImportPhraseScreen() {
         useOnboardingStore.getState().setReplacementSecret(secret);
       }
       navigation.navigate('CreatePin', { walletAlreadyCreated: true });
-      // Component about к unmount после navigate — no setState needed.
+      // `isImporting` stays set: the screen stays mounted under CreatePin and
+      // is cleared when it is focused again (see `useFocusEffect` above).
     } catch (err: unknown) {
       if (isInvalidMnemonicError(err)) {
         toast.error(

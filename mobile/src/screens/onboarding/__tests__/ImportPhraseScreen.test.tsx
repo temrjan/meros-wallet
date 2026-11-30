@@ -15,9 +15,14 @@ import React from 'react';
 import renderer, { act } from 'react-test-renderer';
 
 const mockNavigate = jest.fn();
-jest.mock('@react-navigation/native', () => ({
-  useNavigation: () => ({ navigate: mockNavigate }),
-}));
+jest.mock('@react-navigation/native', () => {
+  const ReactActual = jest.requireActual<typeof React>('react');
+  return {
+    useNavigation: () => ({ navigate: mockNavigate }),
+    // The screen is focused once, when it mounts.
+    useFocusEffect: (cb: () => void) => ReactActual.useEffect(cb, []),
+  };
+});
 
 const mockGetOrCreateUnlockSecret = jest.fn();
 jest.mock('../../../lib/unlockSecret', () => ({
