@@ -27,6 +27,10 @@
  *
  * No persistence — activityStore is a UI cache. The pending tx cache
  * (`lib/pendingTxCache.ts`) is the only persistent layer.
+ *
+ * Both caches belong to the wallet on the device: `forgetWalletActivity()`
+ * empties them when that wallet is wiped or replaced by an import, so the
+ * next wallet never sees its operations.
  */
 
 import { useMemo } from 'react';
@@ -52,6 +56,8 @@ interface ActivityState {
   error: string | undefined;
   inFlight: AbortController | undefined;
   fetch: () => Promise<void>;
+  /** Abort a fetch in flight and drop every entry. */
+  reset: () => void;
 }
 
 function isAbortError(e: unknown): boolean {
@@ -146,7 +152,27 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
       });
     }
   },
+  reset: (): void => {
+    get().inFlight?.abort();
+    set({
+      phase: 'idle',
+      entries: [],
+      errors: [],
+      error: undefined,
+      inFlight: undefined,
+    });
+  },
 }));
+
+/**
+ * Forget the activity of the wallet on the device: the in-memory list and
+ * the persisted pending-transfer cache. Called once that wallet is gone from
+ * disk — after a confirmed wipe, or after an import replaced it.
+ */
+export function forgetWalletActivity(): void {
+  useActivityStore.getState().reset();
+  pendingTxCache.clear();
+}
 
 /**
  * Entries the portfolio views show: chains outside

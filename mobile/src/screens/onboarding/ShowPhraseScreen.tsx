@@ -59,6 +59,7 @@ import { Button, Spinner, toast } from '../../components';
 import { useOnboarding } from '../../hooks/useOnboarding';
 import { retrieveUnlockSecret, wipeUnlockSecret } from '../../lib/unlockSecret';
 import { getWalletHandle } from '../../lib/walletHandle';
+import { forgetWalletActivity } from '../../stores/activityStore';
 import { usePinSetupStore } from '../../stores/pinSetupStore';
 import { useWalletStore } from '../../stores/walletStore';
 import type { BackupPhraseStackParamList } from '../../navigation/types';
@@ -216,8 +217,9 @@ function ShowPhraseScreen() {
   async function wipeAndReset(): Promise<void> {
     // Same latch as in `keepUsingWallet`: no reveal after the wipe starts.
     revealStarted.current = true;
-    // The wallet leaves the disk first. Erasing the unlock secret or the PIN
-    // while the keystore is still there would lock its owner out of it, so a
+    // The wallet leaves the disk first (Rust removes its operation history,
+    // phrase file and keystore). Erasing the unlock secret or the PIN while
+    // the keystore is still there would lock its owner out of it, so a
     // failed delete stops here with everything else untouched.
     try {
       await getWalletHandle().wipeWallet();
@@ -238,6 +240,7 @@ function ShowPhraseScreen() {
       // Best-effort Keychain wipe.
     }
     usePinSetupStore.getState().clearAll();
+    forgetWalletActivity();
     reset();
     await refreshWallet();
     // `Welcome` belongs to the onboarding stack, not to this modal, so the

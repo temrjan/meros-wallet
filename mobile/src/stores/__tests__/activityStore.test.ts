@@ -468,4 +468,53 @@ describe('activityStore', () => {
       });
     }
   });
+
+  it('forgetWalletActivity() drops the list, the pending cache and a fetch still in flight', async () => {
+    mockStorage.set(
+      'pendingTx',
+      JSON.stringify([
+        {
+          txHash: '0xpending',
+          chainId: '11155111',
+          from: '0xf',
+          to: '0xt',
+          valueWei: '1',
+          broadcastAt: 999,
+        },
+      ]),
+    );
+    mockHandle.getTransactionHistory.mockResolvedValueOnce({
+      transactions: [bridgeEntry({ txHash: '0xa' })],
+      errors: ['chain 1'],
+    });
+    const { useActivityStore, forgetWalletActivity } =
+      require('../activityStore') as typeof import('../activityStore');
+    await useActivityStore.getState().fetch();
+    expect(useActivityStore.getState().entries).toHaveLength(2);
+
+    // A fetch of the old wallet still running when it is forgotten.
+    let resolveLate!: (v: unknown) => void;
+    mockHandle.getTransactionHistory.mockImplementationOnce(
+      () =>
+        new Promise((res) => {
+          resolveLate = res;
+        }),
+    );
+    const late = useActivityStore.getState().fetch();
+
+    forgetWalletActivity();
+
+    expect(useActivityStore.getState()).toMatchObject({
+      phase: 'idle',
+      entries: [],
+      errors: [],
+      error: undefined,
+      inFlight: undefined,
+    });
+    expect(mockStorage.has('pendingTx')).toBe(false);
+
+    resolveLate({ transactions: [bridgeEntry({ txHash: '0xlate' })], errors: [] });
+    await late;
+    expect(useActivityStore.getState().entries).toEqual([]);
+  });
 });

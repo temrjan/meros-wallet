@@ -124,6 +124,14 @@ export function removeByHash(txHash: string): void {
 }
 
 /**
+ * Drop every entry. Called when the wallet they were sent from leaves the
+ * device or is replaced, so a new wallet never shows them.
+ */
+export function clear(): void {
+  mmkv.remove(STORAGE_KEY);
+}
+
+/**
  * Drop entries older than {@link TTL_SECONDS} seconds. Caller may
  * inject `now` (unix seconds) for testability; defaults to
  * `Math.floor(Date.now() / 1000)`.

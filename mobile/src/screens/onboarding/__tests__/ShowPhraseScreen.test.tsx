@@ -158,6 +158,8 @@ jest.mock('react-native-rustok-bridge', () => {
   return {
     BindingsError: { Wallet: MockWalletError },
     WalletErrorKind: { MnemonicAlreadyRevealed: 5 },
+    // The activity store reads the chain list when it loads.
+    supportedChains: () => [],
   };
 });
 
@@ -190,6 +192,7 @@ jest.mock('../../../components', () => ({
 
 import { Alert, BackHandler, Text } from 'react-native';
 import ShowPhraseScreen from '../ShowPhraseScreen';
+import { useActivityStore } from '../../../stores/activityStore';
 import { usePinSetupStore } from '../../../stores/pinSetupStore';
 
 const mockAlert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
@@ -233,6 +236,43 @@ function textContent(tr: renderer.ReactTestRenderer): string[] {
   return tr.root
     .findAllByType(Text)
     .map((n) => [n.props.children].flat().join(''));
+}
+
+/**
+ * The wallet's activity as the app caches it: one entry in the in-memory
+ * list and one in the persisted pending-transfer cache.
+ */
+function seedWalletActivity(): void {
+  useActivityStore.setState({
+    phase: 'loaded',
+    entries: [
+      {
+        txHash: '0xold',
+        chainId: 1n,
+        chainName: 'Ethereum',
+        from: mockWalletAddress,
+        to: '0xto',
+        valueFormatted: '1 ETH',
+        timestamp: 100n,
+        timeAgo: '1m ago',
+        status: 'confirmed',
+        direction: 'sent',
+      },
+    ],
+  });
+  mockGetStorage().set(
+    'pendingTx',
+    JSON.stringify([
+      {
+        txHash: '0xoldpending',
+        chainId: '1',
+        from: mockWalletAddress,
+        to: '0xto',
+        valueWei: '1',
+        broadcastAt: 1,
+      },
+    ]),
+  );
 }
 
 async function renderLostScreen(): Promise<renderer.ReactTestRenderer> {
@@ -473,6 +513,7 @@ describe('ShowPhraseScreen', () => {
 
   it('"Start over" wipes only after "Wipe and restart" is confirmed, and leaves no lost flag behind', async () => {
     usePinSetupStore.getState().setPhraseBackupLost(true);
+    seedWalletActivity();
     let confirmCallback: (() => void) | undefined;
     mockAlert.mockImplementation((..._args: unknown[]) => {
       const buttons = _args[2] as Array<{ text: string; onPress?: () => void }>;
@@ -519,11 +560,15 @@ describe('ShowPhraseScreen', () => {
     expect(mockGetStorage().has('pinSetup.phraseBackupLost')).toBe(false);
     expect(mockGetStorage().has('pinSetup.phraseBackupPending')).toBe(false);
     expect(mockRevealMnemonic).toHaveBeenCalledTimes(0);
+    // The wiped wallet's activity leaves the app caches too.
+    expect(useActivityStore.getState().entries).toEqual([]);
+    expect(mockGetStorage().has('pendingTx')).toBe(false);
   });
 
   it('a wallet Rust fails to delete keeps its unlock secret, PIN and flags, and the owner sees an error', async () => {
     usePinSetupStore.getState().setPhraseBackupLost(true);
     usePinSetupStore.getState().setPinHash('$argon2id$v=19$m=65536,t=3,p=4$YWJj$ZGVm');
+    seedWalletActivity();
     mockWipeWallet.mockRejectedValue(new Error('storage error'));
     let confirmCallback: (() => void) | undefined;
     mockAlert.mockImplementation((..._args: unknown[]) => {
@@ -555,6 +600,11 @@ describe('ShowPhraseScreen', () => {
     );
     expect(mockGetStorage().get('pinSetup.phraseBackupPending')).toBe(true);
     expect(mockGetStorage().get('pinSetup.phraseBackupLost')).toBe(true);
+    // The wallet still works, so its activity stays.
+    expect(useActivityStore.getState().entries.map((e) => e.txHash)).toEqual([
+      '0xold',
+    ]);
+    expect(mockGetStorage().has('pendingTx')).toBe(true);
   });
 
   it.skip('Copy button -> Clipboard.setString с mnemonic + info toast', async () => {

@@ -16,7 +16,9 @@
  *   Submit →
  *     getOrCreateUnlockSecret() — creates Keychain entry, returns 64-hex
  *     handle.importWalletFromMnemonic(normalizedPhrase, secret) →
- *       success → navigate('CreatePin', { walletAlreadyCreated: true })
+ *       success → forgetWalletActivity() (the replaced wallet's cached
+ *         history and pending transfers) →
+ *         navigate('CreatePin', { walletAlreadyCreated: true })
  *         (PIN setup follows; ConfirmPin's atomic commit skips Rust
  *         createWallet step per M4.3 flag to avoid wiping the imported
  *         keystore via Rust's `remove_existing_keystores`).
@@ -45,6 +47,7 @@ import { Button, Spinner, toast } from '../../components';
 import { BIP39_ENGLISH } from '../../lib/bip39Wordlist';
 import { getOrCreateUnlockSecret } from '../../lib/unlockSecret';
 import { getWalletHandle } from '../../lib/walletHandle';
+import { forgetWalletActivity } from '../../stores/activityStore';
 import type { OnboardingStackParamList } from '../../navigation/types';
 
 type Nav = NativeStackNavigationProp<OnboardingStackParamList, 'ImportPhrase'>;
@@ -118,6 +121,9 @@ function ImportPhraseScreen() {
         validation.normalized,
         secret,
       );
+      // The imported keystore is on disk now: whatever wallet was here
+      // before is gone, and so are its cached history and pending transfers.
+      forgetWalletActivity();
       navigation.navigate('CreatePin', { walletAlreadyCreated: true });
       // Component about к unmount после navigate — no setState needed.
     } catch (err: unknown) {
