@@ -139,25 +139,20 @@ async fn import_from_mnemonic_does_not_create_reveal_file() {
 }
 
 #[tokio::test]
-async fn unlock_clears_stale_onboarding_file() {
+async fn unlock_keeps_phrase_available_for_a_deferred_reveal() {
     let dir = data_dir();
     let h = handle(&dir);
 
     h.create_wallet(PASSWORD.into()).await.expect("create");
     h.lock_wallet().await;
 
-    // Successful unlock removes the stale onboarding file (commit 3 invariant).
+    // A backup deferred past a lock can still be made after the next unlock.
     let id = h.unlock_wallet(PASSWORD.into()).await.expect("unlock");
-    let err = h
+    let phrase = h
         .reveal_mnemonic_for_onboarding(id, PASSWORD.into())
         .await
-        .expect_err("unlock should have cleaned stale file");
-    assert!(matches!(
-        err,
-        BindingsError::Wallet {
-            kind: WalletErrorKind::MnemonicAlreadyRevealed
-        }
-    ));
+        .expect("reveal after lock and unlock");
+    assert_eq!(phrase.split_whitespace().count(), 12);
 }
 
 #[tokio::test]

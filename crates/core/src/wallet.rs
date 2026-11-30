@@ -15,11 +15,17 @@
 //!   removes the encrypted file atomically: the file is removed only on a
 //!   successful decrypt (preserving it across a wrong-password attempt).
 //!   Once removed, subsequent calls return [`WalletServiceError::MnemonicAlreadyRevealed`].
-//! - Stale-cleanup: [`WalletService::unlock`] removes any lingering
-//!   onboarding-mnemonic file on a successful unlock (the user demonstrated
-//!   password possession and is therefore past the onboarding window).
-//!   Covers the crash-during-onboarding scenario without making queries
-//!   side-effecting.
+//! - The file outlives [`WalletService::lock`] and [`WalletService::unlock`]:
+//!   a backup that was deferred, or interrupted by a crash or an auto-lock,
+//!   can still be made after a later unlock. Besides a successful reveal,
+//!   only [`WalletService::import_from_mnemonic`] removes it, and
+//!   [`WalletService::create_wallet`] replaces it. Both remove the previous
+//!   file before they write the new keystore, so a new wallet never
+//!   inherits the phrase of the wallet it replaces.
+//! - Trade-off: until the backup is made, a second encrypted copy of the
+//!   wallet secret stays on disk. It uses the same password and scheme as
+//!   the keystore, so anyone able to decrypt it can already decrypt the
+//!   keystore itself.
 //!
 //! ## Argon2id non-blocking
 //!
@@ -67,12 +73,14 @@
 //! ## State machine for onboarding mnemonic file
 //!
 //! ```text
-//! ABSENT --create_wallet------------> PRESENT (encrypted file written)
-//! ABSENT --import_from_mnemonic----> ABSENT  (no file written)
-//! PRESENT --reveal (success)-------> ABSENT  (file removed atomically)
-//! PRESENT --reveal (wrong password)-> PRESENT (preserved on failure)
-//! PRESENT --unlock (success)-------> ABSENT  (stale cleanup post-password)
-//! ABSENT --reveal-------------------> MnemonicAlreadyRevealed (error)
+//! ABSENT  --create_wallet------------> PRESENT (encrypted file written)
+//! PRESENT --create_wallet------------> PRESENT (previous file removed, new file written)
+//! ABSENT  --import_from_mnemonic-----> ABSENT  (no file written)
+//! PRESENT --import_from_mnemonic-----> ABSENT  (previous file removed)
+//! PRESENT --lock / unlock------------> PRESENT (kept until the backup is made)
+//! PRESENT --reveal (success)---------> ABSENT  (file removed atomically)
+//! PRESENT --reveal (wrong password)--> PRESENT (preserved on failure)
+//! ABSENT  --reveal-------------------> MnemonicAlreadyRevealed (error)
 //! ```
 
 use std::path::{Path, PathBuf};
@@ -97,11 +105,12 @@ const MIN_PASSWORD_LEN: usize = 8;
 
 /// Filename for the encrypted onboarding-mnemonic file under `data_dir`.
 ///
-/// Lifetime is bounded:
-/// - Created by [`WalletService::create_wallet`].
-/// - Removed by the first successful [`WalletService::reveal_mnemonic_for_onboarding`],
-///   OR by [`WalletService::has_wallet`] / [`WalletService::unlock`] stale-cleanup,
-///   whichever fires first.
+/// Lifetime is bounded by the backup, not by the session:
+/// - Created by [`WalletService::create_wallet`], which first removes any
+///   file a previous wallet left behind.
+/// - Kept across [`WalletService::lock`] and [`WalletService::unlock`].
+/// - Removed by the first successful [`WalletService::reveal_mnemonic_for_onboarding`]
+///   or by [`WalletService::import_from_mnemonic`].
 /// - For [`WalletService::import_from_mnemonic`] the file is never created
 ///   (the user already has the phrase and does not need an in-product reveal
 ///   helper).
@@ -198,11 +207,9 @@ impl WalletService {
     }
 
     /// Check whether a keystore file exists in `data_dir`. Pure query — no
-    /// side effects on disk state. Stale-cleanup of any lingering onboarding-
-    /// mnemonic file happens on a successful `unlock` instead, where the
-    /// user has demonstrated password possession (avoids a damaging race
-    /// against a concurrent `create_wallet` that has just written the
-    /// onboarding file).
+    /// side effects on disk state; in particular it never touches the
+    /// onboarding-mnemonic file (avoids a damaging race against a concurrent
+    /// `create_wallet` that has just written it).
     pub async fn has_wallet(&self) -> Result<bool, WalletServiceError> {
         Ok(find_keystore(&self.data_dir)?.is_some())
     }
@@ -219,7 +226,8 @@ impl WalletService {
     }
 
     /// Unlock the keystore from disk with `password`. Loads the keyring into
-    /// memory and performs stale-cleanup of any onboarding-mnemonic file.
+    /// memory. The onboarding-mnemonic file is left untouched, so a deferred
+    /// backup can still be revealed after the unlock.
     /// Argon2id is wrapped in `spawn_blocking`. Returns the [`WalletId`].
     pub async fn unlock(
         &self,
@@ -230,9 +238,6 @@ impl WalletService {
 
         let keyring = from_encrypted_blocking(encrypted, password).await?;
         let address = keyring.address();
-
-        // Stale cleanup: post-unlock there must be no onboarding-mnemonic file.
-        cleanup_onboarding_mnemonic(&self.data_dir)?;
 
         let mut state = self.state.lock().await;
         *state = Some(UnlockedState {
@@ -247,7 +252,9 @@ impl WalletService {
     ///
     /// - the encrypted keystore file (existing keystores are removed first
     ///   to maintain the single-wallet invariant), and
-    /// - the encrypted onboarding-mnemonic file for one-shot reveal.
+    /// - the encrypted onboarding-mnemonic file for one-shot reveal. A file
+    ///   left by a previous wallet is removed before the new keystore is
+    ///   written, so it cannot outlive a failure later in this call.
     ///
     /// Loads the keyring into memory and returns the [`WalletId`]. The raw
     /// mnemonic is *never* returned through this API — call
@@ -270,8 +277,12 @@ impl WalletService {
         let keyring = from_mnemonic_blocking(phrase.clone(), password.clone()).await?;
 
         // Persist keystore (single-wallet: drop any existing keystores first).
+        // The previous wallet's onboarding phrase goes before its keystore:
+        // the file survives unlock, and the new keystore must never be
+        // paired with it.
         let address = keyring.address();
         let keystore_path = self.data_dir.join(format!("{address:#x}.json"));
+        cleanup_onboarding_mnemonic(&self.data_dir)?;
         remove_existing_keystores(&self.data_dir)?;
         write_keystore(&keystore_path, address, keyring.encrypted_bytes())?;
 
@@ -300,7 +311,8 @@ impl WalletService {
     /// Import an existing BIP-39 phrase. Encrypts the derived key, persists
     /// the keystore, and loads the keyring into memory. Does NOT write an
     /// onboarding-mnemonic file (the user already has the phrase and does
-    /// not need an in-product reveal helper).
+    /// not need an in-product reveal helper), and removes the file a
+    /// previous wallet left behind before the new keystore is written.
     ///
     /// Argon2id is wrapped in `spawn_blocking`.
     pub async fn import_from_mnemonic(
@@ -314,12 +326,13 @@ impl WalletService {
         let keyring = from_mnemonic_blocking(phrase, password).await?;
         let address = keyring.address();
         let keystore_path = self.data_dir.join(format!("{address:#x}.json"));
+
+        // Importing ends any onboarding flow of the wallet it replaces: its
+        // phrase goes before its keystore, so the imported keystore is never
+        // paired with it.
+        cleanup_onboarding_mnemonic(&self.data_dir)?;
         remove_existing_keystores(&self.data_dir)?;
         write_keystore(&keystore_path, address, keyring.encrypted_bytes())?;
-
-        // Defensive cleanup: importing implicitly ends any onboarding flow
-        // that could have left a stale file behind.
-        cleanup_onboarding_mnemonic(&self.data_dir)?;
 
         let mut state = self.state.lock().await;
         *state = Some(UnlockedState {
@@ -636,7 +649,8 @@ fn remove_onboarding_mnemonic(data_dir: &Path) -> Result<(), WalletServiceError>
     }
 }
 
-/// Idempotent stale-cleanup of the onboarding-mnemonic file. Same as
+/// Idempotent removal of the onboarding-mnemonic file a previous wallet left
+/// behind, before a new keystore is written. Same as
 /// [`remove_onboarding_mnemonic`] today; named separately for call-site clarity.
 fn cleanup_onboarding_mnemonic(data_dir: &Path) -> Result<(), WalletServiceError> {
     remove_onboarding_mnemonic(data_dir)
@@ -937,16 +951,77 @@ mod tests {
         );
     }
 
+    /// Wallet address that `phrase` derives to. Independent of the onboarding
+    /// file: it re-derives the key from the revealed words.
+    async fn address_of_phrase(phrase: &Zeroizing<String>) -> WalletId {
+        let keyring = from_mnemonic_blocking(phrase.clone(), pwd())
+            .await
+            .expect("revealed phrase must be a valid BIP-39 mnemonic");
+        format_wallet_id(&keyring.address())
+    }
+
     #[tokio::test]
-    async fn unlock_cleans_stale_onboarding_file() {
+    async fn unlock_keeps_phrase_file_for_a_deferred_reveal() {
         let (svc, tmp) = service();
-        let _ = svc.create_wallet(pwd()).await.expect("create");
+        let id = svc.create_wallet(pwd()).await.expect("create");
         svc.lock().await;
-        assert!(tmp.path().join(ONBOARDING_MNEMONIC_FILE).exists());
         let _ = svc.unlock(pwd()).await.expect("unlock");
         assert!(
+            tmp.path().join(ONBOARDING_MNEMONIC_FILE).exists(),
+            "onboarding file must survive lock and unlock"
+        );
+        let phrase = svc
+            .reveal_mnemonic_for_onboarding(&id, pwd())
+            .await
+            .expect("reveal after lock and unlock");
+        assert_eq!(
+            address_of_phrase(&phrase).await,
+            id,
+            "revealed phrase must belong to the unlocked wallet"
+        );
+    }
+
+    #[tokio::test]
+    async fn import_removes_previous_wallet_phrase_file() {
+        let (svc, tmp) = service();
+        let _ = svc.create_wallet(pwd()).await.expect("create");
+        assert!(tmp.path().join(ONBOARDING_MNEMONIC_FILE).exists());
+        let phrase = Zeroizing::new(
+            "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+                .to_owned(),
+        );
+        let imported = svc
+            .import_from_mnemonic(phrase, pwd())
+            .await
+            .expect("import");
+        assert!(
             !tmp.path().join(ONBOARDING_MNEMONIC_FILE).exists(),
-            "stale onboarding file must be removed by unlock"
+            "import must remove the previous wallet's onboarding file"
+        );
+        let result = svc.reveal_mnemonic_for_onboarding(&imported, pwd()).await;
+        assert!(matches!(
+            result,
+            Err(WalletServiceError::MnemonicAlreadyRevealed)
+        ));
+    }
+
+    #[tokio::test]
+    async fn create_replaces_previous_wallet_phrase_file() {
+        // Same password for both wallets: the worst case, where a leftover
+        // file would decrypt and show the previous wallet's words.
+        let (svc, _tmp) = service();
+        let first = svc.create_wallet(pwd()).await.expect("first create");
+        svc.lock().await;
+        let second = svc.create_wallet(pwd()).await.expect("second create");
+        assert_ne!(first, second, "two fresh wallets must differ");
+        let phrase = svc
+            .reveal_mnemonic_for_onboarding(&second, pwd())
+            .await
+            .expect("reveal");
+        assert_eq!(
+            address_of_phrase(&phrase).await,
+            second,
+            "revealed phrase must belong to the new wallet, not the previous one"
         );
     }
 
