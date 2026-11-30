@@ -94,6 +94,47 @@ describe('onboardingStore', () => {
     });
   });
 
+  it('backup prompt request starts cleared', () => {
+    const { useOnboardingStore } =
+      require('../onboardingStore') as typeof import('../onboardingStore');
+    expect(useOnboardingStore.getState().promptBackupOnUnlock).toBe(false);
+    expect(useOnboardingStore.getState().consumePromptBackupOnUnlock()).toBe(
+      false,
+    );
+  });
+
+  it('backup prompt request is answered once: consuming it clears it', () => {
+    const { useOnboardingStore } =
+      require('../onboardingStore') as typeof import('../onboardingStore');
+    useOnboardingStore.getState().setPromptBackupOnUnlock(true);
+    expect(useOnboardingStore.getState().consumePromptBackupOnUnlock()).toBe(
+      true,
+    );
+    expect(useOnboardingStore.getState().promptBackupOnUnlock).toBe(false);
+    expect(useOnboardingStore.getState().consumePromptBackupOnUnlock()).toBe(
+      false,
+    );
+  });
+
+  it('reset clears a pending backup prompt request', () => {
+    const { useOnboardingStore } =
+      require('../onboardingStore') as typeof import('../onboardingStore');
+    useOnboardingStore.getState().setPromptBackupOnUnlock(true);
+    useOnboardingStore.getState().reset();
+    expect(useOnboardingStore.getState().promptBackupOnUnlock).toBe(false);
+  });
+
+  it('backup prompt request does not survive a fresh module load', () => {
+    const a = (require('../onboardingStore') as typeof import('../onboardingStore'))
+      .useOnboardingStore;
+    a.getState().setPromptBackupOnUnlock(true);
+
+    jest.resetModules();
+    const b = (require('../onboardingStore') as typeof import('../onboardingStore'))
+      .useOnboardingStore;
+    expect(b.getState().promptBackupOnUnlock).toBe(false);
+  });
+
   it('store is NOT persisted — fresh module load yields idle state regardless of prior state', () => {
     const a = (require('../onboardingStore') as typeof import('../onboardingStore'))
       .useOnboardingStore;

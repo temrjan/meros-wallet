@@ -18,8 +18,15 @@
  * throws с kind='crypto_failed' AND nativeMessage contains
  * 'Key permanently invalidated' (Android — typically after adding/removing
  * fingerprints или Face ID), we render а Recovery banner с CTA "Use
- * recovery phrase" → handle.lockWallet() + dispatch reset к Welcome.
- * Wallet NOT auto-wiped — user opts into а full ImportFlow восстановление.
+ * recovery phrase" → handle.lockWallet() + navigate to ImportPhrase, which
+ * lives in this same locked stack. The banner sits above the PIN pad, which
+ * stays usable: the PIN opens the wallet through its own record, which a
+ * biometric change does not touch, and the biometric button is hidden. Nothing
+ * is wiped: the old keystore stays until the import writes the new one, and
+ * the old unlock records until the new PIN is confirmed after that. Backing
+ * out before the import is written leaves the old wallet and PIN as they
+ * were; once it is written, neither the old PIN nor the old biometric record
+ * opens the wallet until ConfirmPin writes the new records.
  *
  * **Argon2 spinner threshold (§ 5.1 line 483):** verifyPin can take
  * 200-500ms на mid-range Android. Below 200ms — no spinner (avoids
@@ -31,12 +38,10 @@
  * **Lock-back:** N/A — system-back exits the app on the root screen
  * (Android default). No BackHandler binding here.
  *
- * **Cross-stack reset to Welcome:** uses `CommonActions.reset` (Welcome
- * lives в OnboardingStackParamList, not LockedStackParamList — typed
- * `navigation.reset` would not compile). Whether the dispatched action
- * actually mounts WelcomeScreen depends on RootNavigator phase
- * transition; this is а known architectural seam — manual smoke
- * verification в M4.5 confirms end-to-end behavior.
+ * **Import stays in the locked branch:** the wallet phase remains `locked`
+ * while the owner types the phrase (Welcome is not used here — it clears
+ * the stored PIN on mount, which would break the old wallet if the import
+ * is abandoned).
  *
  * **Biometric unlock is a standalone auth path:** tapping "Unlock with
  * Fingerprint" authenticates directly against the device Keystore-bound
@@ -54,7 +59,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import * as Keychain from 'react-native-keychain';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CommonActions, useNavigation } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Button, Spinner, toast } from '../../components';
 import { PinPad } from '../../components/PinPad';
@@ -268,24 +273,24 @@ function UnlockPinScreen() {
       // RootNavigator now switches phase='unlocked' → Tabs. Component
       // unmounts; no explicit navigate needed.
     } catch (err: unknown) {
+      setDigits('');
       if (isKeyInvalidatedError(err)) {
         setKeyInvalidated(true);
         return;
       }
       toast.error('Could not unlock wallet. Please try again.');
-      setDigits('');
     }
   }
 
   function handlePressDigit(digit: string): void {
-    if (isVerifying || keyInvalidated || lockoutRemaining !== null) return;
+    if (isVerifying || lockoutRemaining !== null) return;
     setDigits((prev) =>
       prev.length < PASSCODE_LENGTH ? prev + digit : prev,
     );
   }
 
   function handlePressBackspace(): void {
-    if (isVerifying || keyInvalidated || lockoutRemaining !== null) return;
+    if (isVerifying || lockoutRemaining !== null) return;
     setDigits((prev) => prev.slice(0, -1));
   }
 
@@ -296,9 +301,7 @@ function UnlockPinScreen() {
       // Best-effort lock — proceed regardless. Wallet may already be
       // locked given the failure surface.
     }
-    navigation.dispatch(
-      CommonActions.reset({ index: 0, routes: [{ name: 'Welcome' }] }),
-    );
+    navigation.navigate('ImportPhrase');
   }
 
   async function handleBiometricUnlock(isAutoPrompt = false): Promise<void> {
@@ -324,57 +327,52 @@ function UnlockPinScreen() {
     }
   }
 
-  if (keyInvalidated) {
-    return (
-      <ScrollView
-        className="flex-1 bg-canvas"
-        // eslint-disable-next-line react-native/no-inline-styles -- safe-area insets are dynamic per device.
-        contentContainerStyle={{
-          paddingTop: insets.top + 32,
-          paddingBottom: insets.bottom + 32,
-          paddingHorizontal: 24,
+  // Shown above the PIN pad, never instead of it: the PIN record still opens
+  // the wallet after a biometric change.
+  const recoveryBanner = keyInvalidated ? (
+    <View
+      accessibilityRole="alert"
+      className="rounded-md border border-semantic-danger bg-semantic-danger/10 p-4 mb-6"
+    >
+      <Text className="text-ink-primary text-lg font-semibold mb-3">
+        ⚠ Your device security has changed
+      </Text>
+      <Text className="text-ink-muted text-sm mb-3">
+        Your encrypted unlock key is no longer accessible. This typically
+        happens after adding or removing fingerprints / Face ID.
+      </Text>
+      <Text className="text-ink-muted text-sm mb-4">
+        Restore your wallet using your 12-word recovery phrase to set up а
+        new PIN.
+      </Text>
+      <Button
+        variant="primary"
+        size="lg"
+        onPress={() => {
+          handleRecoveryCta().catch(() => {});
         }}
+        accessibilityLabel="Use recovery phrase"
       >
-        <View
-          accessibilityRole="alert"
-          className="rounded-md border border-semantic-danger bg-semantic-danger/10 p-4 mb-6"
-        >
-          <Text className="text-ink-primary text-lg font-semibold mb-3">
-            ⚠ Your device security has changed
-          </Text>
-          <Text className="text-ink-muted text-sm mb-3">
-            Your encrypted unlock key is no longer accessible. This typically
-            happens after adding or removing fingerprints / Face ID.
-          </Text>
-          <Text className="text-ink-muted text-sm mb-4">
-            Restore your wallet using your 12-word recovery phrase to set up а
-            new PIN.
-          </Text>
-          <Button
-            variant="primary"
-            size="lg"
-            onPress={() => {
-              handleRecoveryCta().catch(() => {});
-            }}
-            accessibilityLabel="Use recovery phrase"
-          >
-            Use recovery phrase
-          </Button>
-        </View>
-      </ScrollView>
-    );
-  }
+        Use recovery phrase
+      </Button>
+    </View>
+  ) : null;
 
-  const padDisabled =
-    isVerifying || lockoutRemaining !== null || keyInvalidated;
+  const padDisabled = isVerifying || lockoutRemaining !== null;
   const lockoutSeconds =
     lockoutRemaining === null ? 0 : Math.ceil(lockoutRemaining / 1000);
 
   return (
-    <View
+    <ScrollView
       className="flex-1 bg-canvas"
-      style={{ paddingTop: insets.top + 32, paddingBottom: insets.bottom + 24 }}
+      // eslint-disable-next-line react-native/no-inline-styles -- safe-area insets are dynamic per device.
+      contentContainerStyle={{
+        flexGrow: 1,
+        paddingTop: insets.top + 32,
+        paddingBottom: insets.bottom + 24,
+      }}
     >
+      {recoveryBanner !== null && <View className="px-6">{recoveryBanner}</View>}
       <View className="flex-1 items-center justify-center px-6">
         <Text
           className="text-ink-primary text-2xl font-semibold mb-2"
@@ -409,7 +407,7 @@ function UnlockPinScreen() {
           `null` — never asked — keeps it visible, so behaviour before the
           consent prompt exists is unchanged.
         */}
-        {biometryType !== null && biometricOptIn !== false && (
+        {biometryType !== null && biometricOptIn !== false && !keyInvalidated && (
           <View className="mt-4">
             <Button
               variant="ghost"
@@ -464,7 +462,7 @@ function UnlockPinScreen() {
           </Button>
         </View>
       )}
-    </View>
+    </ScrollView>
   );
 }
 

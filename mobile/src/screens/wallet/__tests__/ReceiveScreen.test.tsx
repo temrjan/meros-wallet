@@ -12,13 +12,7 @@ import { ChainLogo } from '../../../components/ChainLogo';
 import { NetworkBadge } from '../../../components/NetworkBadge';
 import { useWallet } from '../../../hooks/useWallet';
 import { getWalletHandle } from '../../../lib/walletHandle';
-
-let mockShowTestnets = false;
-
-jest.mock('../../../stores/networkStore', () => ({
-  useNetworkStore: (selector: (s: unknown) => unknown) =>
-    selector({ chainId: 1n, showTestnets: mockShowTestnets }),
-}));
+import { useNetworkStore } from '../../../stores/networkStore';
 
 jest.mock('../../../hooks/useWallet', () => ({
   useWallet: jest.fn(),
@@ -53,7 +47,7 @@ function mountWithQrResolution(svgResolver: () => Promise<string>): {
 
 describe('ReceiveScreen', () => {
   beforeEach(() => {
-    mockShowTestnets = false;
+    useNetworkStore.setState({ showTestnets: false });
     mockedUseWallet.mockReset();
     mockedGetWalletHandle.mockReset();
     refresh.mockClear();
@@ -114,7 +108,9 @@ describe('ReceiveScreen', () => {
     });
     expect(defaultTree!.root.findAllByType(ChainLogo)).toHaveLength(5);
 
-    mockShowTestnets = true;
+    act(() => {
+      useNetworkStore.setState({ showTestnets: true });
+    });
     let testnetTree: renderer.ReactTestRenderer | undefined;
     await act(async () => {
       testnetTree = renderer.create(<ReceiveScreen />);

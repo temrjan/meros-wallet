@@ -14,27 +14,45 @@
  *     unknown word ∉ BIP39_ENGLISH → inline error «Unknown word: …»
  *     valid → Submit enabled
  *   Submit →
- *     getOrCreateUnlockSecret() — creates Keychain entry, returns 64-hex
+ *     secret: no wallet on the device (Welcome) →
+ *               getOrCreateUnlockSecret() — creates the Keychain entry;
+ *             a locked wallet on the device ("Use recovery phrase") →
+ *               generateUnlockSecret() — a fresh secret, nothing stored and
+ *               the old records not read (see below)
  *     handle.importWalletFromMnemonic(normalizedPhrase, secret) →
- *       success → navigate('CreatePin', { walletAlreadyCreated: true })
+ *       success → forgetWalletActivity() (the replaced wallet's cached
+ *         history and pending transfers) → locked wallet only:
+ *         onboardingStore.setReplacementSecret(secret) →
+ *         navigate('CreatePin', { walletAlreadyCreated: true })
  *         (PIN setup follows; ConfirmPin's atomic commit skips Rust
- *         createWallet step per M4.3 flag to avoid wiping the imported
- *         keystore via Rust's `remove_existing_keystores`).
+ *         createWallet step per M4.3 flag, which would replace the
+ *         imported keystore with a new wallet, and writes the replacement
+ *         secret to both unlock records).
  *       InvalidMnemonic → toast.error «check your words»
  *       other → toast.error generic
  *
- * Lock-back: ALLOWED per § 4.7 line 371 — back к Welcome OK (user may
- * change mind about import).
+ * Replacing a locked wallet: "Use recovery phrase" is offered after its
+ * biometric record reported "Key permanently invalidated", so reading that
+ * record here would fail the import. Its records are not touched either:
+ * until Rust has written the imported keystore, backing out or a failed
+ * import leaves the old wallet, its PIN and its records working.
  *
- * @see crates/core/src/wallet.rs `import_from_mnemonic` + `create_wallet`
- *      remove_existing_keystores conflict — drives the walletAlreadyCreated
+ * Lock-back: ALLOWED per § 4.7 line 371 — back к the previous screen OK
+ * (user may change mind about import): Welcome in onboarding, or UnlockPin
+ * when opened through "Use recovery phrase" on the locked screen. Back from
+ * CreatePin returns here with the phrase still entered and the screen
+ * usable; importing again replaces the keystore once more, and over a
+ * locked wallet the latest import's secret is the one ConfirmPin writes.
+ *
+ * @see crates/core/src/wallet.rs `import_from_mnemonic` + `create_wallet`:
+ *      either replaces the wallet on disk — drives the walletAlreadyCreated
  *      flag through CreatePin → ConfirmPin.
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
   BindingsError,
@@ -42,8 +60,14 @@ import {
 } from 'react-native-rustok-bridge';
 import { Button, Spinner, toast } from '../../components';
 import { BIP39_ENGLISH } from '../../lib/bip39Wordlist';
-import { getOrCreateUnlockSecret } from '../../lib/unlockSecret';
+import {
+  generateUnlockSecret,
+  getOrCreateUnlockSecret,
+} from '../../lib/unlockSecret';
 import { getWalletHandle } from '../../lib/walletHandle';
+import { forgetWalletActivity } from '../../stores/activityStore';
+import { useOnboardingStore } from '../../stores/onboardingStore';
+import { useWalletStore } from '../../stores/walletStore';
 import type { OnboardingStackParamList } from '../../navigation/types';
 
 type Nav = NativeStackNavigationProp<OnboardingStackParamList, 'ImportPhrase'>;
@@ -100,6 +124,17 @@ function ImportPhraseScreen() {
 
   const validation = useMemo<ValidationResult>(() => validate(phrase), [phrase]);
 
+  // A finished import leaves this screen mounted under CreatePin with
+  // `isImporting` still set, so it stays blocked while PIN setup is on top.
+  // The owner may come back here (back from CreatePin): focus clears the flag
+  // and the phrase can be imported again. While an import runs the screen
+  // is already focused, so this does not unblock a second press.
+  useFocusEffect(
+    useCallback(() => {
+      setIsImporting(false);
+    }, []),
+  );
+
   // Show error only after user typed something — keeps empty initial
   // state quiet. Per Captain spec: "≥1 word OR submit attempt".
   const showError =
@@ -112,13 +147,25 @@ function ImportPhraseScreen() {
     if (!canSubmit || validation.normalized === null) return;
     setIsImporting(true);
     try {
-      const secret = await getOrCreateUnlockSecret();
+      // A locked wallet on the device is being replaced: its unlock records
+      // stay as they are (see the header) and the import gets a new secret.
+      const replacing = useWalletStore.getState().phase === 'locked';
+      const secret = replacing
+        ? generateUnlockSecret()
+        : await getOrCreateUnlockSecret();
       await getWalletHandle().importWalletFromMnemonic(
         validation.normalized,
         secret,
       );
+      // The imported keystore is on disk now: whatever wallet was here
+      // before is gone, and so are its cached history and pending transfers.
+      forgetWalletActivity();
+      if (replacing) {
+        useOnboardingStore.getState().setReplacementSecret(secret);
+      }
       navigation.navigate('CreatePin', { walletAlreadyCreated: true });
-      // Component about к unmount после navigate — no setState needed.
+      // `isImporting` stays set: the screen stays mounted under CreatePin and
+      // is cleared when it is focused again (see `useFocusEffect` above).
     } catch (err: unknown) {
       if (isInvalidMnemonicError(err)) {
         toast.error(

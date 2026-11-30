@@ -198,6 +198,28 @@ impl WalletHandle {
         self.wallet.lock().await;
     }
 
+    /// Delete the wallet from this device: the operation journal (its
+    /// history, pending operations included), its onboarding phrase file,
+    /// its keystore, and the keyring in memory. Irreversible — without the
+    /// recovery phrase the funds are lost. The app calls it only after the
+    /// owner confirmed the wipe, and before it erases the unlock secret.
+    ///
+    /// The journal goes first and the keystore last, so a failure part-way
+    /// leaves the wallet working; a failure after the journal is cleared
+    /// costs only the local history. Holds the operation lock, so no
+    /// operation is journaled while the wipe runs.
+    ///
+    /// # Errors
+    ///
+    /// [`BindingsError::Wallet`] with `Storage` when the journal cannot be
+    /// cleared or a file cannot be removed; the keystore then stays on disk
+    /// and the wallet stays open.
+    pub async fn wipe_wallet(&self) -> Result<(), BindingsError> {
+        let _permit = self.op_lock.lock().await;
+        self.journal.delete_all()?;
+        self.wallet.wipe_wallet().await.map_err(BindingsError::from)
+    }
+
     /// Create a new wallet. Returns the EIP-55 [`WalletId`].
     ///
     /// The mnemonic is encrypted at rest in `data_dir`; retrieve once via
@@ -446,7 +468,8 @@ impl WalletHandle {
     /// # Errors
     ///
     /// As [`preview_transaction`](Self::preview_transaction), plus
-    /// [`BindingsError::Send`] with `Blocked` if txguard verdict is Block.
+    /// [`BindingsError::Blocked`] with the risk score and reason if the
+    /// txguard verdict is Block.
     pub async fn send_transaction(
         &self,
         to: String,
@@ -744,7 +767,8 @@ impl WalletHandle {
 
     /// Recent transactions across all configured chains: the local
     /// operation journal merged with the explorer `txlist` (dedup by tx
-    /// hash, journal status wins for `Broadcast`/`Failed`).
+    /// hash, journal status wins for `Broadcast`/`Failed`). Only operations
+    /// the current wallet sent are taken from the journal.
     ///
     /// # Errors
     ///
@@ -769,7 +793,7 @@ impl WalletHandle {
 
         let mut merged = Vec::new();
         for chain in provider.chains() {
-            let ops = self.journal.list_by_chain(chain.id, LIMIT)?;
+            let ops = self.journal.list_by_chain(chain.id, addr, LIMIT)?;
             let explorer_txs: Vec<_> = dto
                 .transactions
                 .iter()
@@ -1261,6 +1285,169 @@ mod tests {
         assert_eq!(
             restored_explorer.resolve_api_url(eth).as_deref(),
             Some("https://eth.blockscout.com/api")
+        );
+    }
+
+    const OFFLINE_CHAIN_ID: u64 = 421614;
+
+    /// A handle on one chain whose RPC and explorer are unreachable, so the
+    /// history comes from the local journal only.
+    fn offline_handle(dir: &tempfile::TempDir) -> Arc<WalletHandle> {
+        let chains = vec![test_chain(
+            OFFLINE_CHAIN_ID,
+            "Arbitrum Sepolia",
+            "arbitrum-sepolia",
+            "http://127.0.0.1:9/rpc".into(),
+            true,
+        )];
+        let pair = || {
+            (
+                Arc::new(MultiProvider::new(chains.clone())),
+                Arc::new(ExplorerClient::with_endpoints(HashMap::new(), None)),
+            )
+        };
+        WalletHandle::new_with_routing(dir.path().to_string_lossy().into_owned(), pair(), pair())
+            .expect("handle")
+    }
+
+    /// Journal a confirmed transfer sent from `from`.
+    fn record_confirmed_transfer(handle: &WalletHandle, from: &str) {
+        let op = handle
+            .journal
+            .insert_draft(
+                OFFLINE_CHAIN_ID,
+                parse_address(from).expect("sender"),
+                &[Call {
+                    to: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045"
+                        .parse()
+                        .expect("recipient"),
+                    value: U256::from(100_000_000_000_000_000u128),
+                    data: Bytes::new(),
+                }],
+                SubmissionPath::DirectEoa,
+            )
+            .expect("insert draft");
+        handle
+            .journal
+            .mark_broadcast(
+                &op.id,
+                "0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                    .parse()
+                    .expect("hash"),
+            )
+            .expect("mark broadcast");
+        handle
+            .journal
+            .mark_confirmed(&op.id, 300)
+            .expect("mark confirmed");
+    }
+
+    #[tokio::test]
+    async fn a_wallet_created_after_a_wipe_sees_no_transfer_of_the_wiped_wallet() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let handle = offline_handle(&dir);
+        let first = handle
+            .create_wallet("test-password-123".into())
+            .await
+            .expect("create first");
+        record_confirmed_transfer(&handle, &first);
+        let before = handle.get_transaction_history().await.expect("history 1");
+        assert_eq!(
+            before.transactions.len(),
+            1,
+            "precondition: the first wallet sees its own transfer"
+        );
+
+        handle.wipe_wallet().await.expect("wipe");
+        let second = handle
+            .create_wallet("test-password-123".into())
+            .await
+            .expect("create second");
+        assert_ne!(first, second);
+
+        let after = handle.get_transaction_history().await.expect("history 2");
+        let foreign: Vec<_> = after
+            .transactions
+            .iter()
+            .map(|tx| format!("from={} direction={}", tx.from, tx.direction))
+            .collect();
+        assert!(
+            foreign.is_empty(),
+            "new wallet {second} shows transfers of the wiped wallet {first}: {foreign:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_imported_wallet_sees_no_transfer_of_the_wallet_it_replaced() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let handle = offline_handle(&dir);
+        let first = handle
+            .create_wallet("test-password-123".into())
+            .await
+            .expect("create first");
+        record_confirmed_transfer(&handle, &first);
+        handle.lock_wallet().await;
+
+        let imported = handle
+            .import_wallet_from_mnemonic(
+                "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about".into(),
+                "test-password-123".into(),
+            )
+            .await
+            .expect("import");
+        record_confirmed_transfer(&handle, &imported);
+
+        let history = handle.get_transaction_history().await.expect("history");
+        let senders: Vec<_> = history
+            .transactions
+            .iter()
+            .map(|tx| tx.from.clone())
+            .collect();
+        assert_eq!(
+            senders,
+            vec![imported.clone()],
+            "only the imported wallet's own transfer, none of {first}"
+        );
+    }
+
+    #[tokio::test]
+    async fn wipe_deletes_the_history_of_the_wiped_wallet() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let handle = offline_handle(&dir);
+        let wiped = handle
+            .create_wallet("test-password-123".into())
+            .await
+            .expect("create");
+        record_confirmed_transfer(&handle, &wiped);
+        let sender = parse_address(&wiped).expect("sender");
+        assert_eq!(
+            handle
+                .journal
+                .list_by_chain(OFFLINE_CHAIN_ID, sender, 20)
+                .expect("list")
+                .len(),
+            1,
+            "precondition: the transfer is journaled"
+        );
+
+        handle.wipe_wallet().await.expect("wipe");
+
+        assert!(
+            handle
+                .journal
+                .list_by_chain(OFFLINE_CHAIN_ID, sender, 20)
+                .expect("list")
+                .is_empty(),
+            "the wiped wallet's operations must leave the journal"
+        );
+        // Reopening the database reads what is on disk, not a cached view.
+        let reopened = rustok_core::account::journal::Journal::open(dir.path().join("journal.db"))
+            .expect("reopen journal");
+        assert!(
+            reopened
+                .list_by_chain(OFFLINE_CHAIN_ID, sender, 20)
+                .expect("list")
+                .is_empty()
         );
     }
 }

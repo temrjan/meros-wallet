@@ -80,6 +80,22 @@ const getCallCounter = new Map<string, number>();
 const errorQueue: QueuedError[] = [];
 let nextSetReturnFalse = false;
 
+/**
+ * Services whose key the platform invalidated (Android: biometric enrolment
+ * changed). Reading or writing such an entry fails the way react-native-keychain
+ * 10 fails on Android; only `resetGenericPassword`, which drops the key, clears
+ * the state. See `__invalidateKey`.
+ */
+const invalidatedServices = new Set<string>();
+
+function throwIfInvalidated(service: string): void {
+  if (!invalidatedServices.has(service)) return;
+  throw Object.assign(
+    new Error('Wrapped error: Key permanently invalidated'),
+    { code: 'E_CRYPTO_FAILED' },
+  );
+}
+
 /** Calls to let through before the error queue applies — see `__skipCallsBeforeError`. */
 let skipCallsBeforeError = 0;
 
@@ -151,6 +167,7 @@ export async function setGenericPassword(
     return false;
   }
   const service = svc(options);
+  throwIfInvalidated(service);
   store.set(service, { username, password });
   // Record the options verbatim so tests can assert on what was requested —
   // in particular the ABSENCE of `accessControl` on the PIN record, which is
@@ -180,6 +197,7 @@ export async function getGenericPassword(
   const service = svc(options);
   lastGetOptions.set(service, { ...(options ?? {}) } as Record<string, unknown>);
   bumpGetCallCounter(service);
+  throwIfInvalidated(service);
   const entry = store.get(service);
   if (entry === undefined) return false;
   return {
@@ -202,6 +220,7 @@ export async function resetGenericPassword(
 ): Promise<boolean> {
   maybeThrowQueuedError();
   store.delete(svc(options));
+  invalidatedServices.delete(svc(options));
   return true;
 }
 
@@ -231,6 +250,16 @@ export function __resetKeychainMock(): void {
   nextSetReturnFalse = false;
   nextBiometryType = null;
   skipCallsBeforeError = 0;
+  invalidatedServices.clear();
+}
+
+/**
+ * Invalidate the key of `service`: the entry stays (`hasGenericPassword` is
+ * still true), every read or write of it throws `E_CRYPTO_FAILED`
+ * "Key permanently invalidated" until `resetGenericPassword` removes it.
+ */
+export function __invalidateKey(service: string): void {
+  invalidatedServices.add(service);
 }
 
 export function __simulateNextRawError(value: unknown): void {

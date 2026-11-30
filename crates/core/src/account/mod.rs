@@ -795,7 +795,9 @@ mod tests {
             .expect_err("blackout during broadcast must fail attempt 1");
         assert!(matches!(err1, AccountError::Send(_)));
 
-        let ops = journal.list_by_chain(8453, 10).unwrap();
+        let ops = journal
+            .list_by_chain(8453, test_signer().address(), 10)
+            .unwrap();
         assert_eq!(ops.len(), 1);
         assert_eq!(ops[0].status, OperationStatus::Draft);
         assert_eq!(ops[0].tx_hash, None);
@@ -868,7 +870,9 @@ mod tests {
             .execute(&signer, 8453, calls.clone())
             .await
             .expect_err("lagging replica on attempt 1 surfaces error");
-        let draft = &journal.list_by_chain(8453, 10).unwrap()[0];
+        let draft = &journal
+            .list_by_chain(8453, test_signer().address(), 10)
+            .unwrap()[0];
         assert!(
             journal.signed_draft(&draft.id).unwrap().is_some(),
             "nonce-too-low on initial attempt must retain signed_tx against lagging replica"
@@ -918,7 +922,9 @@ mod tests {
             .expect_err("underpriced initial broadcast must fail");
         assert!(err.to_string().contains("max fee per gas"));
 
-        let draft = &journal.list_by_chain(8453, 10).unwrap()[0];
+        let draft = &journal
+            .list_by_chain(8453, test_signer().address(), 10)
+            .unwrap()[0];
         assert_eq!(
             journal.signed_draft(&draft.id).unwrap(),
             None,
@@ -1042,7 +1048,11 @@ mod tests {
                 .await
                 .is_err()
         );
-        let id = journal.list_by_chain(8453, 10).unwrap()[0].id.clone();
+        let id = journal
+            .list_by_chain(8453, test_signer().address(), 10)
+            .unwrap()[0]
+            .id
+            .clone();
         assert!(journal.signed_draft(&id).unwrap().is_some());
 
         // Another wallet consumed nonce 7 while offline -> chain nonce is now 8.
@@ -1137,7 +1147,11 @@ mod tests {
                 .await
                 .is_err()
         );
-        let id = journal.list_by_chain(8453, 10).unwrap()[0].id.clone();
+        let id = journal
+            .list_by_chain(8453, test_signer().address(), 10)
+            .unwrap()[0]
+            .id
+            .clone();
         assert!(journal.signed_draft(&id).unwrap().is_some());
 
         // Base fee doubles to 2 gwei while offline.

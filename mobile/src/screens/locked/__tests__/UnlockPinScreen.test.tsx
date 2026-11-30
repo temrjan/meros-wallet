@@ -392,6 +392,59 @@ describe('UnlockPinScreen', () => {
       expect(pinPadProps.disabled).toBe(false);
     });
 
+    it('an invalidated biometric record keeps the PIN pad usable next to the recovery banner', async () => {
+      // The pad as currently rendered — a captured prop object would keep the
+      // last props of a pad that is no longer on screen.
+      const { PinPad: MockedPinPad } = jest.requireMock(
+        '../../../components/PinPad',
+      ) as { PinPad: (props: PinPadCapture) => null };
+      jest
+        .spyOn(Keychain, 'getSupportedBiometryType')
+        .mockResolvedValue(Keychain.BIOMETRY_TYPE.FINGERPRINT);
+      mockRetrieveUnlockSecret.mockRejectedValue(
+        new MockedException(
+          'crypto_failed',
+          'E_CRYPTO_FAILED',
+          'Wrapped error: Key permanently invalidated',
+          undefined,
+        ),
+      );
+      mockVerifyPin.mockResolvedValue(true);
+      let tr!: renderer.ReactTestRenderer;
+      await act(async () => {
+        tr = renderer.create(<UnlockPinScreen />);
+        await drain();
+      });
+
+      expect(
+        tr.root.findAll((n) => n.props?.accessibilityLabel === 'Use recovery phrase'),
+      ).not.toHaveLength(0);
+      expect(
+        tr.root.findAll(
+          (n) => n.props?.accessibilityLabel === 'Unlock with Fingerprint',
+        ),
+      ).toHaveLength(0);
+      const pads = tr.root.findAllByType(MockedPinPad);
+      expect(pads).toHaveLength(1);
+      expect(pads[0]?.props.disabled).toBe(false);
+
+      for (const d of PIN) {
+        await act(async () => {
+          tr.root.findByType(MockedPinPad).props.onPressDigit?.(d);
+          await flush();
+        });
+      }
+      await act(async () => {
+        await drain();
+      });
+
+      // The PIN opens the wallet through the PIN record, not the biometric one.
+      expect(mockUnlockSecretViaPin).toHaveBeenCalledWith(PIN);
+      expect(mockRetrieveUnlockSecret).toHaveBeenCalledTimes(1);
+      expect(mockUnlockWallet).toHaveBeenCalledWith(SECRET_HEX);
+      expect(mockRefresh).toHaveBeenCalledTimes(1);
+    });
+
     it('does NOT start biometry when the owner declined', async () => {
       mockBiometricOptIn = false;
       jest

@@ -4,7 +4,7 @@
  * 6-digit PIN re-entry → verify against `route.params.expectedHash`
  * (Argon2id hash from CreatePin via M2.4 hashPin) → match path
  * triggers atomic commit sequence (Keychain → MMKV → Rust →
- * walletStore refresh → navigate ShowPhrase). Mismatch path:
+ * backup prompt request → walletStore refresh). Mismatch path:
  * shake (PinDots error prop) + clear digits + Toast; after 3
  * mismatches goBack to CreatePin.
  *
@@ -22,11 +22,28 @@
  *   Step 4 «soft fail» (phase ≠ unlocked) → no rollback (wallet committed)
  *                                            → Toast «restart app» per § 5.7
  *
+ * Import over a locked wallet (`onboardingStore.replacementSecret` set by
+ * ImportPhraseScreen once the imported keystore is on disk): Step 1 seals
+ * that secret into the PIN record instead of reading the old biometric
+ * record, Step 2 stores the new PIN hash, and only then the biometric
+ * record is replaced. The order keeps one way in at every moment: until
+ * the PIN record and hash match the new keystore, the old biometric record
+ * is still the invalidated one, so the locked screen keeps offering
+ * "Use recovery phrase"; from then on the new PIN opens the wallet. A
+ * failed biometric write does not undo the commit — the PIN works — and
+ * the owner is told that biometric unlock is not set up.
+ *
  * Step 4 detection nuance: `walletStore.refresh()` absorbs failures
  * internally (sets `error` field, does not reject). To detect
  * «phase transition didn't happen», we re-read `phase` after the
  * refresh completes; anything ≠ 'unlocked' indicates the soft-fail
  * branch where wallet IS committed but the store didn't update.
+ *
+ * The recovery phrase is NOT revealed here. The create flow only asks for
+ * the backup modal (`onboardingStore.promptBackupOnUnlock`); once
+ * `refresh()` flips the phase to 'unlocked', RootNavigator swaps to
+ * UnlockedNavigator, which consumes the request and opens KeepItSafe
+ * above Tabs. Deferring there therefore never spends the one-shot reveal.
  */
 
 import React, { useEffect, useRef, useState } from 'react';
@@ -43,10 +60,12 @@ import { PinPad } from '../../components/PinPad';
 import { verifyPin } from '../../lib/pinHash';
 import {
   getOrCreateUnlockSecret,
+  replaceBiometricSecret,
   storePinRecord,
   wipeUnlockSecret,
 } from '../../lib/unlockSecret';
 import { getWalletHandle } from '../../lib/walletHandle';
+import { useOnboardingStore } from '../../stores/onboardingStore';
 import { usePinSetupStore } from '../../stores/pinSetupStore';
 import { useWalletStore } from '../../stores/walletStore';
 import type { OnboardingStackParamList } from '../../navigation/types';
@@ -131,15 +150,21 @@ function ConfirmPinScreen() {
   async function commitWallet(confirmedPin: string): Promise<void> {
     setIsCommitting(true);
     // M4.3: import flow gates Step 3 (createWallet) — wallet already on
-    // disk via importWalletFromMnemonic; calling createWallet would wipe
-    // the imported keystore via `remove_existing_keystores`.
+    // disk via importWalletFromMnemonic; calling createWallet would replace
+    // the imported keystore with a new wallet.
     const walletAlreadyCreated = route.params.walletAlreadyCreated ?? false;
+    // Import over a locked wallet: the secret its keystore was written with.
+    const replacementSecret = walletAlreadyCreated
+      ? useOnboardingStore.getState().replacementSecret
+      : null;
     let step: 1 | 2 | 3 | 4 = 1;
     try {
-      // Step 1: Keychain — secret already in Keychain on import flow;
-      // getOrCreate is idempotent, returns existing. Seal the PIN record
-      // immediately so the very first PIN unlock opens without a system dialog.
-      const secret = await getOrCreateUnlockSecret();
+      // Step 1: Keychain — on the Welcome import flow the secret is already
+      // in Keychain and getOrCreate returns it; over a locked wallet it is
+      // the replacement secret (the old biometric record is not read). Seal
+      // the PIN record immediately so the very first PIN unlock opens
+      // without a system dialog.
+      const secret = replacementSecret ?? (await getOrCreateUnlockSecret());
       try {
         await storePinRecord(secret, confirmedPin);
       } catch (pinRecordErr) {
@@ -164,19 +189,33 @@ function ConfirmPinScreen() {
       }
       step = 4;
 
+      // Import over a locked wallet: the PIN record and hash now match the
+      // new keystore, so the old biometric record can go (see the header).
+      if (replacementSecret !== null) {
+        try {
+          await replaceBiometricSecret(replacementSecret);
+        } catch {
+          toast.info('Biometric unlock is not set up. Use your PIN to unlock.');
+        }
+        useOnboardingStore.getState().setReplacementSecret(null);
+      }
+
+      // Create flow: ask for the backup modal once the wallet is unlocked.
+      // Set before `refresh()` so the request is in place when
+      // UnlockedNavigator mounts. Import flow: the user already has the
+      // phrase, so there is nothing to back up.
+      if (!walletAlreadyCreated) {
+        useOnboardingStore.getState().setPromptBackupOnUnlock(true);
+      }
+
       // Step 4: walletStore phase transition. `refresh` absorbs failures
-      // internally — re-read phase to detect soft-fail.
+      // internally — re-read phase to detect soft-fail. No explicit
+      // navigate in either flow: phase='unlocked' causes RootNavigator к
+      // swap OnboardingNavigator → UnlockedNavigator → Tabs (component
+      // unmounts here).
       await useWalletStore.getState().refresh();
       if (useWalletStore.getState().phase !== 'unlocked') {
         throw new Error('walletStore.refresh did not transition к unlocked');
-      }
-
-      // Step 5: navigate. Create flow → ShowPhrase. Import flow → no
-      // explicit navigate; phase='unlocked' causes RootNavigator к swap
-      // OnboardingNavigator → UnlockedNavigator → Tabs (component
-      // unmounts here).
-      if (!walletAlreadyCreated) {
-        navigation.navigate('ShowPhrase');
       }
     } catch (err) {
       await rollback(step, err, walletAlreadyCreated);
