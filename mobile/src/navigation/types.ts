@@ -31,14 +31,15 @@ export type SettingsStackParamList = {
   __ComponentsScreen: undefined;
 };
 
-// Onboarding stack — Phase 4 M1.1 expanded the route set with placeholders
-// для М3 (ShowPhrase) и M4.3 (ImportPhrase). KeepItSafeScreen ships in M1.1
-// as а placeholder body, replaced с production impl in M1.2. M2.4 adds
-// CreatePin (production) + ConfirmPin (stub, real impl в M2.5). Quiz lands
-// в М3.3 и will join this list there.
+// Onboarding stack — no-wallet branch: Welcome → CreatePin → ConfirmPin
+// (create), or Welcome → ImportPhrase → CreatePin → ConfirmPin (import).
+//
+// The backup screens (KeepItSafe, ShowPhrase, Quiz) are not part of this
+// stack: the recovery phrase is never revealed before the first unlock. They
+// live in `BackupPhraseStackParamList`, opened as a modal once the new
+// wallet is unlocked.
 export type OnboardingStackParamList = {
   Welcome: undefined;
-  KeepItSafe: undefined;
   // M4.3 added `walletAlreadyCreated` — set by ImportPhraseScreen after
   // successful wallet import to gate the subsequent PIN-setup atomic commit
   // (skip Rust createWallet step which would wipe the imported keystore via
@@ -46,8 +47,6 @@ export type OnboardingStackParamList = {
   // the flag undefined → falsy → unchanged commit sequence.
   CreatePin: { walletAlreadyCreated?: boolean } | undefined;  // M2.4 production; M4.3 extended params
   ConfirmPin: { expectedHash: string; walletAlreadyCreated?: boolean };  // M2.5 production; M4.3 extended params
-  ShowPhrase: undefined;                         // M3.2 production
-  Quiz: undefined;                               // M3.2 stub, M3.3 production
   ImportPhrase: undefined;                       // M4.3 production
 };
 
@@ -58,13 +57,14 @@ export type LockedStackParamList = {
   UnlockPin: undefined;
 };
 
-// Backup-phrase modal stack — Phase 4 M4.2. Re-uses ShowPhrase + Quiz
-// screen components from `screens/onboarding/` (single source of truth);
-// the stack identity differs only в WHEN it mounts: OnboardingNavigator
-// fires during initial wallet creation (phase='no_wallet'); this stack
-// fires from HomeBanner CTA в unlocked state to recover а deferred
-// phrase backup per design § 5.5 + § 4.9.
+// Backup-phrase modal stack — the only place the recovery phrase is shown.
+// Opened above Tabs in the unlocked state: automatically at `KeepItSafe`
+// right after a new wallet is created (see `UnlockedNavigator`), and from
+// the HomeBanner CTA while the backup is still pending (`KeepItSafe`), or
+// at `ShowPhrase` once the phrase is known to be gone (it then renders
+// the `reveal_unavailable` warning).
 export type BackupPhraseStackParamList = {
+  KeepItSafe: undefined;
   ShowPhrase: undefined;
   Quiz: undefined;
 };

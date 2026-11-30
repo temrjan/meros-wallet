@@ -4,7 +4,7 @@
  * 6-digit PIN re-entry → verify against `route.params.expectedHash`
  * (Argon2id hash from CreatePin via M2.4 hashPin) → match path
  * triggers atomic commit sequence (Keychain → MMKV → Rust →
- * walletStore refresh → navigate ShowPhrase). Mismatch path:
+ * backup prompt request → walletStore refresh). Mismatch path:
  * shake (PinDots error prop) + clear digits + Toast; after 3
  * mismatches goBack to CreatePin.
  *
@@ -27,6 +27,12 @@
  * «phase transition didn't happen», we re-read `phase` after the
  * refresh completes; anything ≠ 'unlocked' indicates the soft-fail
  * branch where wallet IS committed but the store didn't update.
+ *
+ * The recovery phrase is NOT revealed here. The create flow only asks for
+ * the backup modal (`onboardingStore.promptBackupOnUnlock`); once
+ * `refresh()` flips the phase to 'unlocked', RootNavigator swaps to
+ * UnlockedNavigator, which consumes the request and opens KeepItSafe
+ * above Tabs. Deferring there therefore never spends the one-shot reveal.
  */
 
 import React, { useEffect, useRef, useState } from 'react';
@@ -47,6 +53,7 @@ import {
   wipeUnlockSecret,
 } from '../../lib/unlockSecret';
 import { getWalletHandle } from '../../lib/walletHandle';
+import { useOnboardingStore } from '../../stores/onboardingStore';
 import { usePinSetupStore } from '../../stores/pinSetupStore';
 import { useWalletStore } from '../../stores/walletStore';
 import type { OnboardingStackParamList } from '../../navigation/types';
@@ -164,19 +171,22 @@ function ConfirmPinScreen() {
       }
       step = 4;
 
+      // Create flow: ask for the backup modal once the wallet is unlocked.
+      // Set before `refresh()` so the request is in place when
+      // UnlockedNavigator mounts. Import flow: the user already has the
+      // phrase, so there is nothing to back up.
+      if (!walletAlreadyCreated) {
+        useOnboardingStore.getState().setPromptBackupOnUnlock(true);
+      }
+
       // Step 4: walletStore phase transition. `refresh` absorbs failures
-      // internally — re-read phase to detect soft-fail.
+      // internally — re-read phase to detect soft-fail. No explicit
+      // navigate in either flow: phase='unlocked' causes RootNavigator к
+      // swap OnboardingNavigator → UnlockedNavigator → Tabs (component
+      // unmounts here).
       await useWalletStore.getState().refresh();
       if (useWalletStore.getState().phase !== 'unlocked') {
         throw new Error('walletStore.refresh did not transition к unlocked');
-      }
-
-      // Step 5: navigate. Create flow → ShowPhrase. Import flow → no
-      // explicit navigate; phase='unlocked' causes RootNavigator к swap
-      // OnboardingNavigator → UnlockedNavigator → Tabs (component
-      // unmounts here).
-      if (!walletAlreadyCreated) {
-        navigation.navigate('ShowPhrase');
       }
     } catch (err) {
       await rollback(step, err, walletAlreadyCreated);

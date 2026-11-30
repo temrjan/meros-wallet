@@ -5,7 +5,7 @@
  * by `react-native-argon2` (M2.4) — and the `phraseBackupPending`
  * flag that gates the post-onboarding HomeBanner CTA (M4.2).
  *
- * Storage is per-field MMKV (3 keys), mirroring the Phase 3
+ * Storage is per-field MMKV (one key per field), mirroring the Phase 3
  * themeStore / uiStore precedent. `pinHash` is treated as an opaque
  * token: this store does NOT parse, validate, or interpret the PHC
  * string — that is delegated to `react-native-argon2.verify` at the
@@ -22,6 +22,17 @@ import { create } from 'zustand';
 
 const KEY_HASH = 'pinSetup.pinHash';
 const KEY_BACKUP_PENDING = 'pinSetup.phraseBackupPending';
+/**
+ * `true` once the one-shot reveal of the recovery phrase is spent while the
+ * backup is still unconfirmed: set the moment the words are shown (they are
+ * then erased on disk) and when the reveal reports `MnemonicAlreadyRevealed`;
+ * cleared by a passed quiz. Persisted so that an app kill between showing
+ * the words and the quiz still surfaces the "no recovery phrase" warning on
+ * the next launch. With `phraseBackupPending` it gives three readable
+ * states: not pending (backed up / imported), pending and not lost (backup
+ * still possible), pending and lost (phrase gone — move funds).
+ */
+const KEY_BACKUP_LOST = 'pinSetup.phraseBackupLost';
 const KEY_VERSION = 'pinSetup.version';
 /**
  * Biometric opt-in (finding #11). `null` = never asked — the caller shows the
@@ -39,10 +50,13 @@ const mmkv = createMMKV();
 interface PinSetupState {
   pinHash: string | null;
   phraseBackupPending: boolean;
+  /** See `KEY_BACKUP_LOST`. */
+  phraseBackupLost: boolean;
   /** `null` until the owner has been asked — see `KEY_BIOMETRIC_OPT_IN`. */
   biometricOptIn: boolean | null;
   setPinHash: (phcString: string) => void;
   setPhraseBackupPending: (value: boolean) => void;
+  setPhraseBackupLost: (value: boolean) => void;
   setBiometricOptIn: (value: boolean) => void;
   clearAll: () => void;
 }
@@ -50,6 +64,7 @@ interface PinSetupState {
 export const usePinSetupStore = create<PinSetupState>((set) => ({
   pinHash: mmkv.getString(KEY_HASH) ?? null,
   phraseBackupPending: mmkv.getBoolean(KEY_BACKUP_PENDING) ?? false,
+  phraseBackupLost: mmkv.getBoolean(KEY_BACKUP_LOST) ?? false,
   biometricOptIn: mmkv.getBoolean(KEY_BIOMETRIC_OPT_IN) ?? null,
   setPinHash: (phcString) => {
     mmkv.set(KEY_HASH, phcString);
@@ -61,6 +76,11 @@ export const usePinSetupStore = create<PinSetupState>((set) => ({
     mmkv.set(KEY_VERSION, SCHEMA_VERSION);
     set({ phraseBackupPending: value });
   },
+  setPhraseBackupLost: (value) => {
+    mmkv.set(KEY_BACKUP_LOST, value);
+    mmkv.set(KEY_VERSION, SCHEMA_VERSION);
+    set({ phraseBackupLost: value });
+  },
   setBiometricOptIn: (value) => {
     mmkv.set(KEY_BIOMETRIC_OPT_IN, value);
     mmkv.set(KEY_VERSION, SCHEMA_VERSION);
@@ -69,8 +89,14 @@ export const usePinSetupStore = create<PinSetupState>((set) => ({
   clearAll: () => {
     mmkv.remove(KEY_HASH);
     mmkv.remove(KEY_BACKUP_PENDING);
+    mmkv.remove(KEY_BACKUP_LOST);
     mmkv.remove(KEY_VERSION);
     mmkv.remove(KEY_BIOMETRIC_OPT_IN);
-    set({ pinHash: null, phraseBackupPending: false, biometricOptIn: null });
+    set({
+      pinHash: null,
+      phraseBackupPending: false,
+      phraseBackupLost: false,
+      biometricOptIn: null,
+    });
   },
 }));

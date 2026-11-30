@@ -10,7 +10,7 @@
  * line 326.
  *
  * No state persisted yet — only after ConfirmPin match (M2.5 atomic
- * commit). Lock-back to KeepItSafe is allowed: no Keychain entry, no
+ * commit). Lock-back to the previous screen is allowed: no Keychain entry, no
  * MMKV writes, no wallet on disk to clean up. Cancellation pattern
  * uses а mounted-ref flag (rather than AbortController forwarded to
  * the native Argon2 call — `react-native-argon2` doesn't expose а

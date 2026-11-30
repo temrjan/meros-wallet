@@ -1,10 +1,18 @@
 /**
- * KeepItSafeScreen — Phase 4 M1.2.
+ * KeepItSafeScreen — first screen of the backup modal
+ * (`BackupPhraseNavigator`), shown after the wallet is unlocked.
  *
  * Acknowledgement gate before phrase reveal. User must toggle three
  * Switch checkboxes к `true` for the Continue button to enable. Continue
- * → ShowPhrase (M3 stub в M1.1; production lands в M3). Back is allowed
- * — mnemonic ещё не сгенерирован, безопасно вернуться к Welcome.
+ * → ShowPhrase, which spends the one-shot reveal.
+ *
+ * `Skip for now — remind me later` is the only way to defer the backup.
+ * It closes the modal back to Tabs before ShowPhrase mounts, so nothing is
+ * revealed and `phraseBackupPending` stays `true` (the HomeBanner keeps
+ * asking). Android hardware back takes the same exit: the phrase is not on
+ * screen yet, so leaving is safe. It is bound explicitly because after
+ * wallet creation the modal is the root of the unlocked stack, where a
+ * default back would close the app instead.
  *
  * Per design doc § 4.2:
  *   - State shape: `acknowledgements: { phrase, control, never }` (local
@@ -23,15 +31,19 @@
  * (M5 a11y polish).
  */
 
-import React, { useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import React, { useCallback, useState } from 'react';
+import { BackHandler, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import {
+  CommonActions,
+  useFocusEffect,
+  useNavigation,
+} from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Button, Switch } from '../../components';
-import type { OnboardingStackParamList } from '../../navigation/types';
+import type { BackupPhraseStackParamList } from '../../navigation/types';
 
-type Nav = NativeStackNavigationProp<OnboardingStackParamList, 'KeepItSafe'>;
+type Nav = NativeStackNavigationProp<BackupPhraseStackParamList, 'KeepItSafe'>;
 
 interface Acknowledgements {
   phrase: boolean;
@@ -80,6 +92,24 @@ function KeepItSafeScreen() {
 
   const allChecked = acks.phrase && acks.control && acks.never;
 
+  // Close the modal back to Tabs. `Tabs` is not a route of this stack, so
+  // the reset bubbles up to UnlockedNavigator (same as QuizScreen's pass).
+  const skipForNow = useCallback(() => {
+    navigation.dispatch(
+      CommonActions.reset({ index: 0, routes: [{ name: 'Tabs' }] }),
+    );
+  }, [navigation]);
+
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        skipForNow();
+        return true;
+      });
+      return () => sub.remove();
+    }, [skipForNow]),
+  );
+
   return (
     <ScrollView
       className="flex-1 bg-canvas"
@@ -116,15 +146,25 @@ function KeepItSafeScreen() {
         ))}
       </View>
 
-      <Button
-        variant="primary"
-        size="lg"
-        disabled={!allChecked}
-        onPress={() => navigation.navigate('CreatePin')}
-        accessibilityLabel="Continue to PIN setup"
-      >
-        Continue
-      </Button>
+      <View className="gap-3">
+        <Button
+          variant="primary"
+          size="lg"
+          disabled={!allChecked}
+          onPress={() => navigation.navigate('ShowPhrase')}
+          accessibilityLabel="Continue to recovery phrase"
+        >
+          Continue
+        </Button>
+        <Button
+          variant="ghost"
+          size="lg"
+          onPress={skipForNow}
+          accessibilityLabel="Skip for now — remind me later"
+        >
+          Skip for now — remind me later
+        </Button>
+      </View>
     </ScrollView>
   );
 }

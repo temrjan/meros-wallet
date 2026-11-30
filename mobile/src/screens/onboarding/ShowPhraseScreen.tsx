@@ -8,18 +8,29 @@
  * leakage; encrypted-at-rest на disk via Rust keystore. No explicit
  * zeroize possible in JS — relies on GC reclaim после `step='done'`.
  *
+ * Lives only in the backup modal (`BackupPhraseNavigator`), i.e. after the
+ * wallet is unlocked.
+ *
  * **Lock-back enforced** per § 5.5 line 647-648: `useFocusEffect` +
- * `BackHandler.addEventListener('hardwareBackPress', () => true)` consumes
- * Android back-press; navigator-level `headerLeft: () => null` + `gestureEnabled:
- * false` removes header back button + iOS swipe gesture. User MUST proceed
- * через Quiz OR explicit "Start over" CTA.
+ * `BackHandler.addEventListener('hardwareBackPress', ...)` consumes
+ * Android back-press; navigator-level `gestureEnabled: false` removes the
+ * swipe gesture. While the words are in memory the user MUST proceed
+ * через Quiz. In `reveal_unavailable` hardware back performs the same
+ * safe exit as "Keep using this wallet".
  *
  * **Mount logic:**
- *   - `step === 'idle'` → call `walletHandle.revealMnemonicForOnboarding`,
- *     handle MnemonicAlreadyRevealed → reveal_unavailable, other errors →
- *     fatal toast + back to Welcome.
+ *   - `step === 'idle'` and `pinSetupStore.phraseBackupLost` → go straight
+ *     to reveal_unavailable without calling Rust (the reveal is known to be
+ *     spent).
+ *   - `step === 'idle'` otherwise → call
+ *     `walletHandle.revealMnemonicForOnboarding`. Success persists
+ *     `phraseBackupLost = true` (the words are now erased on disk; the quiz
+ *     clears it), MnemonicAlreadyRevealed persists the same flag and shows
+ *     reveal_unavailable, other errors → fatal toast + modal closed.
  *   - `step === 'mnemonic_revealed'` → render 12-word grid + copy + Continue.
- *   - `step === 'reveal_unavailable'` → render warning + "Start over" CTA.
+ *   - `step === 'reveal_unavailable'` → render the lost-phrase warning with
+ *     a safe exit ("Keep using this wallet": back to Tabs, nothing wiped)
+ *     and a destructive "Start over with new wallet" behind a confirmation.
  *
  * **Clipboard hygiene:**
  *   - `Clipboard.setString(mnemonic)` on copy press.
@@ -30,7 +41,11 @@
 import React, { useCallback, useEffect, useRef } from 'react';
 import { Alert, BackHandler, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import {
+  CommonActions,
+  useFocusEffect,
+  useNavigation,
+} from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Clipboard from '@react-native-clipboard/clipboard';
 import {
@@ -43,9 +58,9 @@ import { retrieveUnlockSecret, wipeUnlockSecret } from '../../lib/unlockSecret';
 import { getWalletHandle } from '../../lib/walletHandle';
 import { usePinSetupStore } from '../../stores/pinSetupStore';
 import { useWalletStore } from '../../stores/walletStore';
-import type { OnboardingStackParamList } from '../../navigation/types';
+import type { BackupPhraseStackParamList } from '../../navigation/types';
 
-type Nav = NativeStackNavigationProp<OnboardingStackParamList, 'ShowPhrase'>;
+type Nav = NativeStackNavigationProp<BackupPhraseStackParamList, 'ShowPhrase'>;
 
 const CLIPBOARD_TIMEOUT_MS = 30_000;
 
@@ -54,6 +69,17 @@ function isMnemonicAlreadyRevealed(err: unknown): boolean {
     err instanceof BindingsError.Wallet &&
     err.inner.kind === WalletErrorKind.MnemonicAlreadyRevealed
   );
+}
+
+// Persist that the one-shot reveal is spent. A failed MMKV write must not
+// hide the words or the warning from the user; without the flag the loss
+// is rediscovered on the next reveal attempt (MnemonicAlreadyRevealed).
+function markPhraseBackupLost(): void {
+  try {
+    usePinSetupStore.getState().setPhraseBackupLost(true);
+  } catch {
+    // See above.
+  }
 }
 
 function ShowPhraseScreen() {
@@ -66,12 +92,36 @@ function ShowPhraseScreen() {
   const clipboardTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const revealStarted = useRef(false);
 
-  // Lock-back: consume Android hardware back-press while focused.
+  // Close the modal back to Tabs. `Tabs` is not a route of this stack, so
+  // the reset bubbles up to UnlockedNavigator (same as QuizScreen's pass).
+  const returnToWallet = useCallback(() => {
+    navigation.dispatch(
+      CommonActions.reset({ index: 0, routes: [{ name: 'Tabs' }] }),
+    );
+  }, [navigation]);
+
+  // Safe exit from reveal_unavailable: keys, PIN and stored flags are left
+  // untouched, so the HomeBanner keeps warning that the phrase is gone.
+  // `revealStarted` is latched first so the `idle` that `reset()` produces
+  // cannot start a reveal while this screen is being dismissed.
+  const keepUsingWallet = useCallback(() => {
+    revealStarted.current = true;
+    reset();
+    returnToWallet();
+  }, [reset, returnToWallet]);
+
+  // Lock-back: consume Android hardware back-press while focused. In
+  // reveal_unavailable there is nothing to protect, so back takes the same
+  // safe exit as the primary button.
+  const step = state.step;
   useFocusEffect(
     useCallback(() => {
-      const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (step === 'reveal_unavailable') keepUsingWallet();
+        return true;
+      });
       return () => sub.remove();
-    }, []),
+    }, [step, keepUsingWallet]),
   );
 
   // Cleanup clipboard timer on unmount — prevents Clipboard.setString('')
@@ -92,6 +142,10 @@ function ShowPhraseScreen() {
     if (walletAddress === undefined) return;
     if (revealStarted.current) return;
     revealStarted.current = true;
+    if (usePinSetupStore.getState().phraseBackupLost) {
+      setRevealUnavailable(walletAddress);
+      return;
+    }
     (async () => {
       try {
         const secret = await retrieveUnlockSecret();
@@ -100,13 +154,15 @@ function ShowPhraseScreen() {
           secret,
         );
         setMnemonicRevealed(walletAddress, mnemonic);
+        markPhraseBackupLost();
       } catch (err: unknown) {
         if (isMnemonicAlreadyRevealed(err)) {
+          markPhraseBackupLost();
           setRevealUnavailable(walletAddress);
           return;
         }
         toast.error('Could not reveal recovery phrase. Returning to home.');
-        navigation.navigate('Welcome');
+        returnToWallet();
       }
     })().catch(() => {});
   }, [
@@ -114,7 +170,7 @@ function ShowPhraseScreen() {
     walletAddress,
     setMnemonicRevealed,
     setRevealUnavailable,
-    navigation,
+    returnToWallet,
   ]);
 
   function handleCopy(): void {
@@ -155,6 +211,8 @@ function ShowPhraseScreen() {
   }
 
   async function wipeAndReset(): Promise<void> {
+    // Same latch as in `keepUsingWallet`: no reveal after the wipe starts.
+    revealStarted.current = true;
     try {
       await getWalletHandle().lockWallet();
     } catch {
@@ -168,7 +226,10 @@ function ShowPhraseScreen() {
     usePinSetupStore.getState().clearAll();
     reset();
     await refreshWallet();
-    navigation.navigate('Welcome');
+    // `Welcome` belongs to the onboarding stack, not to this modal, so the
+    // untyped action is used; the root switch itself follows the phase
+    // that `refreshWallet()` reports.
+    navigation.dispatch(CommonActions.navigate({ name: 'Welcome' }));
   }
 
   if (state.step === 'reveal_unavailable') {
@@ -186,24 +247,36 @@ function ShowPhraseScreen() {
           className="text-ink-primary text-2xl font-semibold mb-4"
           accessibilityRole="header"
         >
-          Recovery phrase no longer available
+          Recovery phrase is no longer available
         </Text>
         <Text className="text-ink-muted text-base mb-2">
-          Your current wallet has no recovery phrase — it can no longer be
-          displayed (one-time security feature).
+          {
+            "This wallet's 12-word recovery phrase was already shown once and permanently erased for security. It cannot be displayed or recovered again."
+          }
         </Text>
-        <Text className="text-ink-muted text-base mb-6">
-          Without а recovery phrase you cannot restore this wallet if your
-          device is lost or reset. Start over к create а backup-able wallet.
+        <Text className="text-ink-primary text-base mb-6">
+          {
+            'Your wallet still works on this phone. If this wallet holds any funds, transfer them to another wallet first — if this phone is lost, damaged, or reset, any remaining funds will be lost forever.'
+          }
         </Text>
-        <Button
-          variant="danger"
-          size="lg"
-          onPress={handleStartOver}
-          accessibilityLabel="Start over with new wallet"
-        >
-          Start over with new wallet
-        </Button>
+        <View className="gap-3">
+          <Button
+            variant="primary"
+            size="lg"
+            onPress={keepUsingWallet}
+            accessibilityLabel="Keep using this wallet"
+          >
+            Keep using this wallet
+          </Button>
+          <Button
+            variant="danger"
+            size="lg"
+            onPress={handleStartOver}
+            accessibilityLabel="Start over with new wallet"
+          >
+            Start over with new wallet
+          </Button>
+        </View>
       </ScrollView>
     );
   }

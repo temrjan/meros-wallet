@@ -3,8 +3,9 @@
  *
  * Entry point onboarding screen. Production layout: brand wordmark «Rustok»
  * (text-only — SVG/PNG logo asset deferred к Phase 5+ polish) + dual CTA:
- * «Create а new wallet» (primary) → KeepItSafe (M1.2) → ShowPhrase (M3) →
- * Quiz → CreatePin → ConfirmPin (M2). «I already have а wallet» (secondary)
+ * «Create а new wallet» (primary) → CreatePin → ConfirmPin; the backup
+ * screens (KeepItSafe → ShowPhrase → Quiz) open as a modal only after the
+ * new wallet is unlocked. «I already have а wallet» (secondary)
  * → ImportPhrase (M4.3).
  *
  * The `__DEV__` panel below is duplicated в `UnlockPinScreen` and the
@@ -68,7 +69,7 @@ function WelcomeScreen() {
         <Button
           variant="primary"
           size="lg"
-          onPress={() => navigation.navigate('KeepItSafe')}
+          onPress={() => navigation.navigate('CreatePin')}
           accessibilityLabel="Create a new wallet"
         >
           Create a new wallet

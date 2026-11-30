@@ -23,11 +23,33 @@ jest.mock('@react-navigation/native', () => ({
 }));
 
 import React from 'react';
-import renderer from 'react-test-renderer';
+import renderer, { act } from 'react-test-renderer';
 import WelcomeScreen from '../WelcomeScreen';
 
 describe('WelcomeScreen', () => {
+  beforeEach(() => {
+    mockNavigate.mockClear();
+  });
+
   it('renders without throwing', () => {
     expect(() => renderer.create(<WelcomeScreen />)).not.toThrow();
+  });
+
+  it('creating a new wallet goes straight to PIN setup, not to the phrase screens', () => {
+    let tr!: renderer.ReactTestRenderer;
+    act(() => {
+      tr = renderer.create(<WelcomeScreen />);
+    });
+    const create = tr.root.findAll(
+      (n) =>
+        n.props?.accessibilityLabel === 'Create a new wallet' &&
+        typeof n.props?.onPress === 'function',
+    )[0];
+    if (create === undefined) throw new Error('no create button');
+    act(() => {
+      create.props.onPress();
+    });
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).toHaveBeenCalledWith('CreatePin');
   });
 });

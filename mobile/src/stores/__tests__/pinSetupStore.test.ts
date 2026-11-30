@@ -54,6 +54,7 @@ describe('pinSetupStore', () => {
       require('../pinSetupStore') as typeof import('../pinSetupStore');
     expect(usePinSetupStore.getState().pinHash).toBeNull();
     expect(usePinSetupStore.getState().phraseBackupPending).toBe(false);
+    expect(usePinSetupStore.getState().phraseBackupLost).toBe(false);
   });
 
   it('setPinHash persists PHC string and stamps schema version', () => {
@@ -74,17 +75,46 @@ describe('pinSetupStore', () => {
     expect(mockStorage.get('pinSetup.version')).toBe(1);
   });
 
+  it('setPhraseBackupLost persists the flag and stamps schema version', () => {
+    const { usePinSetupStore } =
+      require('../pinSetupStore') as typeof import('../pinSetupStore');
+    usePinSetupStore.getState().setPhraseBackupLost(true);
+    expect(usePinSetupStore.getState().phraseBackupLost).toBe(true);
+    expect(mockStorage.get('pinSetup.phraseBackupLost')).toBe(true);
+    expect(mockStorage.get('pinSetup.version')).toBe(1);
+    usePinSetupStore.getState().setPhraseBackupLost(false);
+    expect(usePinSetupStore.getState().phraseBackupLost).toBe(false);
+    expect(mockStorage.get('pinSetup.phraseBackupLost')).toBe(false);
+  });
+
   it('clearAll removes all keys and resets state', () => {
     const { usePinSetupStore } =
       require('../pinSetupStore') as typeof import('../pinSetupStore');
     usePinSetupStore.getState().setPinHash(PHC_FIXTURE);
     usePinSetupStore.getState().setPhraseBackupPending(true);
+    usePinSetupStore.getState().setPhraseBackupLost(true);
     usePinSetupStore.getState().clearAll();
     expect(usePinSetupStore.getState().pinHash).toBeNull();
     expect(usePinSetupStore.getState().phraseBackupPending).toBe(false);
+    expect(usePinSetupStore.getState().phraseBackupLost).toBe(false);
     expect(mockStorage.has('pinSetup.pinHash')).toBe(false);
     expect(mockStorage.has('pinSetup.phraseBackupPending')).toBe(false);
+    expect(mockStorage.has('pinSetup.phraseBackupLost')).toBe(false);
     expect(mockStorage.has('pinSetup.version')).toBe(false);
+  });
+
+  it('a wallet wiped while its phrase was lost starts the next wallet with the lost flag cleared', () => {
+    const a = (require('../pinSetupStore') as typeof import('../pinSetupStore'))
+      .usePinSetupStore;
+    a.getState().setPhraseBackupPending(true);
+    a.getState().setPhraseBackupLost(true);
+    a.getState().clearAll();
+
+    jest.resetModules();
+    const b = (require('../pinSetupStore') as typeof import('../pinSetupStore'))
+      .usePinSetupStore;
+    expect(b.getState().phraseBackupLost).toBe(false);
+    expect(b.getState().phraseBackupPending).toBe(false);
   });
 
   it('persists across module reload', () => {
@@ -92,12 +122,14 @@ describe('pinSetupStore', () => {
       .usePinSetupStore;
     a.getState().setPinHash(PHC_FIXTURE);
     a.getState().setPhraseBackupPending(true);
+    a.getState().setPhraseBackupLost(true);
 
     jest.resetModules();
     const b = (require('../pinSetupStore') as typeof import('../pinSetupStore'))
       .usePinSetupStore;
     expect(b.getState().pinHash).toBe(PHC_FIXTURE);
     expect(b.getState().phraseBackupPending).toBe(true);
+    expect(b.getState().phraseBackupLost).toBe(true);
   });
 
   it('clearAll is idempotent on empty store', () => {
