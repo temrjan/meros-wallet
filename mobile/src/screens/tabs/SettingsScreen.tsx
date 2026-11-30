@@ -111,13 +111,13 @@ function SettingsScreen() {
                 accessibilityState={{ selected: active }}
                 className={`px-3 py-2 rounded-md border ${
                   active
-                    ? 'bg-accent-periwinkle border-accent-periwinkle'
-                    : 'bg-surface border-ink-muted/20'
+                    ? 'bg-ink border-ink'
+                    : 'bg-surface border-line'
                 }`}
               >
                 <Text
                   className={`text-sm font-medium ${
-                    active ? 'text-canvas' : 'text-ink-primary'
+                    active ? 'text-paper' : 'text-ink-primary'
                   }`}
                 >
                   {opt.label}
@@ -147,7 +147,9 @@ function SettingsScreen() {
         */}
         {biometryAvailable && (
           <View className="mt-4 flex-row items-center justify-between">
-            <Text className="text-ink text-sm">Unlock with biometrics</Text>
+            <Text className="text-ink-primary text-sm">
+              Unlock with biometrics
+            </Text>
             <Switch
               value={biometricOptIn !== false}
               onValueChange={setBiometricOptIn}
@@ -194,7 +196,7 @@ function SettingsScreen() {
           accessibilityRole="link"
           className="py-2"
         >
-          <Text className="text-accent-periwinkle text-base">
+          <Text className="text-accent-ink text-base">
             Privacy Policy
           </Text>
         </TouchableOpacity>
