@@ -2,7 +2,7 @@
  * activityStore — unit tests for the Activity tab data layer.
  *
  * Mocks: react-native-mmkv (pendingTxCache lookups), `lib/walletHandle`
- * (bridge), `networkStore.chainId` access. Covers: chain-filter on
+ * (bridge), `networkStore.executionChainId` access. Covers: chain-filter on
  * bridge entries, pending merge with txHash dedup, undefined chainId
  * guard, supersede identity guard in catch path, AbortError →
  * "Network too slow", top-level bridge throw → error with message.
@@ -39,7 +39,7 @@ jest.mock('../../lib/walletHandle', () => ({
 const mockNetworkChainId = jest.fn();
 jest.mock('../networkStore', () => ({
   useNetworkStore: {
-    getState: () => ({ chainId: mockNetworkChainId() }),
+    getState: () => ({ executionChainId: mockNetworkChainId() }),
   },
 }));
 

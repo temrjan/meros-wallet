@@ -75,8 +75,8 @@ function ActivityScreen() {
       fetch: s.fetch,
     })),
   );
-  const chainId = useNetworkStore((s) => s.chainId);
-  const setChainId = useNetworkStore((s) => s.setChainId);
+  const executionChainId = useNetworkStore((s) => s.executionChainId);
+  const setExecutionChainId = useNetworkStore((s) => s.setExecutionChainId);
   const [refreshing, setRefreshing] = useState(false);
 
   useFocusEffect(
@@ -123,11 +123,11 @@ function ActivityScreen() {
   }, [fetch]);
 
   const handleChipPress = useCallback((id: bigint) => {
-    if (id === chainId) return;
-    setChainId(id);
+    if (id === executionChainId) return;
+    setExecutionChainId(id);
     // Refresh activity list for the new chain.
     fetch().catch(() => undefined);
-  }, [chainId, setChainId, fetch]);
+  }, [executionChainId, setExecutionChainId, fetch]);
 
   const handleRowPress = useCallback((entry: TransactionHistoryEntry) => {
     const url = txUrl(entry.chainId, entry.txHash);
@@ -177,8 +177,7 @@ function ActivityScreen() {
     );
   }
 
-  const chainDisplay =
-    (chainId !== undefined ? chainName(chainId) : null) ?? 'this network';
+  const chainDisplay = chainName(executionChainId) ?? 'this network';
 
   // Header + chain pills render regardless of whether the selected chain
   // has history — otherwise landing on an empty chain removes the only
@@ -198,7 +197,7 @@ function ActivityScreen() {
         contentContainerClassName="items-start px-6 pb-3"
       >
         {Array.from(CHAIN_NAMES.entries()).map(([id, name]) => {
-          const active = id === chainId;
+          const active = id === executionChainId;
           return (
             <Pressable
               key={id.toString()}

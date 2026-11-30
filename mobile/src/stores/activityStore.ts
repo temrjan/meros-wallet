@@ -78,13 +78,12 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
   fetch: async (): Promise<void> => {
     pendingTxCache.clearStale();
 
-    const currentChainId = useNetworkStore.getState().chainId;
+    const currentChainId = useNetworkStore.getState().executionChainId;
     if (currentChainId === undefined) {
-      // Cold-start race: ActivityScreen focus fired before networkStore.hydrate
-      // resolved. Surface an empty list rather than hanging on Spinner; the
-      // next focus/refresh re-runs fetch() with a hydrated chainId.
-      // Defensive: abort any prior in-flight controller so the old RPC does
-      // not keep running while we route the user to the empty state.
+      // Defensive only: `executionChainId` is always a bigint (`1n` when
+      // none was chosen). Surface an empty list rather than hanging on
+      // Spinner, and abort any prior in-flight controller so the old RPC
+      // does not keep running while we route the user to the empty state.
       get().inFlight?.abort();
       set({
         phase: 'loaded',
@@ -118,7 +117,7 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
       // 'loading' state.
       if (get().inFlight !== controller) return;
 
-      // Phase 7: `networkStore.chainId` is now the user's explicit
+      // Phase 7: `networkStore.executionChainId` is the user's explicit
       // choice (set via SendScreen selector and synced to Rust). Filter
       // both confirmed and pending entries so the Activity tab shows
       // only the selected chain. Per-row chain pill for multi-chain

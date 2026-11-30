@@ -213,31 +213,24 @@ function ComponentsScreen({ onBack }: ComponentsScreenProps) {
         <View className="mb-6 gap-2">
           <Button
             variant="secondary"
-            onPress={() => useNetworkStore.getState().setChainId(1n)}
+            onPress={() => useNetworkStore.getState().setExecutionChainId(1n)}
             accessibilityLabel="Set chain to Ethereum"
           >
             Set Ethereum (1)
           </Button>
           <Button
             variant="secondary"
-            onPress={() => useNetworkStore.getState().setChainId(42161n)}
+            onPress={() => useNetworkStore.getState().setExecutionChainId(42161n)}
             accessibilityLabel="Set chain to Arbitrum"
           >
             Set Arbitrum (42161)
           </Button>
           <Button
             variant="secondary"
-            onPress={() => useNetworkStore.getState().setChainId(99999n)}
+            onPress={() => useNetworkStore.getState().setExecutionChainId(99999n)}
             accessibilityLabel="Set chain to unknown"
           >
             Set Unknown (99999)
-          </Button>
-          <Button
-            variant="secondary"
-            onPress={() => useNetworkStore.getState().setChainId(undefined)}
-            accessibilityLabel="Clear chain"
-          >
-            Clear
           </Button>
         </View>
       )}

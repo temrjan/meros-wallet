@@ -44,8 +44,8 @@
  *   while Rust later broadcasts; ADR-001 §2).
  *
  * - **Operation model (PR-3).** Confirm calls
- *   `executeOperation(chainId, [call])` with the explicit chain from
- *   `useNetworkStore` (fallback: the preview's route chain). The
+ *   `executeOperation(chainId, [call])` with the explicit execution
+ *   chain from `useNetworkStore` (`1n` when none was chosen). The
  *   operation is journaled Rust-side before broadcast; after the hash
  *   is known the screen polls `getOperationStatus` a few times, then
  *   lands on the Activity tab where the merged history (journal +
@@ -217,7 +217,7 @@ function ConfirmSendScreen() {
   const { refresh } = useWalletStore(
     useShallow((s) => ({ refresh: s.refresh })),
   );
-  const preferredChainId = useNetworkStore((s) => s.chainId);
+  const executionChainId = useNetworkStore((s) => s.executionChainId);
 
   const [preview, setPreview] = useState<PreviewState>({ status: 'loading' });
   const [isBroadcasting, setIsBroadcasting] = useState(false);
@@ -255,11 +255,9 @@ function ConfirmSendScreen() {
     if (preview.preview.verdict.action === ActionDto.Block) return;
     setIsBroadcasting(true);
     try {
-      // Explicit chain: the user's network choice wins; the preview's
-      // route chain is the fallback for a cold-start race where
-      // networkStore has not hydrated yet. The chain is never ambient
+      // Explicit chain: the user's execution chain, never ambient
       // Rust-side state from the UI's perspective (ADR-001 §2).
-      const chainId = preferredChainId ?? preview.preview.route.chainId;
+      const chainId = executionChainId;
       const handle = getWalletHandle();
       // No abort/timeout here on purpose: the operation is journaled
       // before broadcast, so a slow network no longer risks a lost
@@ -317,7 +315,7 @@ function ConfirmSendScreen() {
     } finally {
       setIsBroadcasting(false);
     }
-  }, [isBroadcasting, preview, to, amountWei, navigation, refresh, preferredChainId]);
+  }, [isBroadcasting, preview, to, amountWei, navigation, refresh, executionChainId]);
 
   const confirmDisabled =
     isBroadcasting ||

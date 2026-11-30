@@ -127,9 +127,9 @@ describe('ConfirmSendScreen', () => {
     mockedToast.success.mockReset();
     mockedToast.error.mockReset();
     mockedToast.info.mockReset();
-    // No preferred chain by default — tests fall back to the preview
-    // route's chainId (11155111n) unless a test sets one explicitly.
-    useNetworkStore.setState({ chainId: undefined });
+    // Execution chain matches the preview route's chainId (11155111n)
+    // unless a test sets another one explicitly.
+    useNetworkStore.setState({ executionChainId: 11155111n });
     // Reset the in-memory store between tests so `refresh` calls are
     // isolated.
     useWalletStore.setState({
@@ -300,9 +300,9 @@ describe('ConfirmSendScreen', () => {
     await act(async () => {
       findByA11y(tree, 'Confirm send').props.onPress();
     });
-    // Explicit chain id (networkStore empty in test → preview route
-    // fallback 11155111n), single native-transfer call, no AbortSignal —
-    // the journaled operation replaced the 12 s send abort.
+    // Explicit chain id (the store's execution chain 11155111n), single
+    // native-transfer call, no AbortSignal — the journaled operation
+    // replaced the 12 s send abort.
     expect(executeOperation).toHaveBeenCalledWith(11155111n, [
       {
         to: '0x97beed7ff45dfe2d5802686821a0196070cf1951',
@@ -315,7 +315,7 @@ describe('ConfirmSendScreen', () => {
   });
 
   it('explicit network choice overrides the preview route chain', async () => {
-    useNetworkStore.setState({ chainId: 1n });
+    useNetworkStore.setState({ executionChainId: 1n });
     const { executeOperation } = mountWithBridge({});
     const tree = await mount();
     await act(async () => {

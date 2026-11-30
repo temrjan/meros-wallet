@@ -96,7 +96,7 @@ describe('SendScreen', () => {
     mockedUseWallet.mockReset();
     mockNavigate.mockReset();
     refresh.mockClear();
-    useNetworkStore.getState().setChainId(1n);
+    useNetworkStore.getState().setExecutionChainId(1n);
     mockedUseWallet.mockReturnValue({
       phase: 'unlocked',
       address: '0xdead',
@@ -150,7 +150,7 @@ describe('SendScreen', () => {
   });
 
   it('blocks Review and disables MAX on an empty chain even when Sepolia holds ETH', async () => {
-    useNetworkStore.getState().setChainId(8453n); // Base = 0 ETH, Sepolia = 5 ETH
+    useNetworkStore.getState().setExecutionChainId(8453n); // Base = 0 ETH, Sepolia = 5 ETH
     const tree = await mount();
 
     expect(findByA11y(tree, 'Use max balance').props.disabled).toBe(true);

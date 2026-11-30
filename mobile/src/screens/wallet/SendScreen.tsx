@@ -25,9 +25,9 @@
  * `parse_u256` inside `previewSend` / `sendEth`.
  *
  * Displayed balance, `insufficientFunds`, and `MAX` are scoped to the
- * currently selected chain (`chainId ?? 1n`, matching `WalletService`'s
- * `primary_chain_id()` fallback) from `balance.chains` so funds on one
- * network (e.g. Sepolia) never mask an empty balance on another.
+ * current execution chain (`executionChainId`, `1n` by default) from
+ * `balance.chains` so funds on one network (e.g. Sepolia) never mask an
+ * empty balance on another.
  */
 
 import React, { useCallback, useMemo, useState } from 'react';
@@ -67,15 +67,13 @@ function SendScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<Nav>();
   const { balance } = useWallet();
-  const { chainId, setChainId } = useNetwork();
+  const { executionChainId, setExecutionChainId } = useNetwork();
   const [recipient, setRecipient] = useState('');
   const [amount, setAmount] = useState('');
   const [maxApplied, setMaxApplied] = useState(false);
   const [selectorOpen, setSelectorOpen] = useState(false);
 
-  // Match `WalletService::preview_send` fallback: when no preferred chain
-  // has been selected yet, Rust routes against `primary_chain_id()` (1n).
-  const activeChainId = chainId ?? 1n;
+  const activeChainId = executionChainId;
 
   const selectedChainBalance = useMemo(() => {
     if (balance === undefined) return undefined;
@@ -233,7 +231,7 @@ function SendScreen() {
             <Pressable
               key={id.toString()}
               onPress={() => {
-                setChainId(id);
+                setExecutionChainId(id);
                 setMaxApplied(false);
                 setSelectorOpen(false);
               }}
