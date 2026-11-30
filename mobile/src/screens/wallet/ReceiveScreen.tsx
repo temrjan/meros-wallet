@@ -1,48 +1,31 @@
 /**
- * ReceiveScreen — Phase 5 M3a.
+ * ReceiveScreen — unified multichain receive screen (`v1.1.0`).
  *
- * First member of the `screens/wallet/` sub-stack (push-presented above
- * Tabs by `UnlockedNavigator`). Surfaces the user's address for
- * incoming transfers:
- *
- *   ┌───────────────────────┐
- *   │ ← Back   Receive      │  PageHeader
- *   │                       │
- *   │      [ Ethereum ]     │  NetworkBadge (single pill, M3a scope —
- *   │                       │  full chain selector deferred to Phase 7)
- *   │   ┌──────────────┐    │
- *   │   │   ▣▣ QR ▣▣  │    │  Rust-generated SVG via `getWalletQrSvg`
- *   │   └──────────────┘    │
- *   │  0xFBac…ad377         │  Full address — mono font, selectable
- *   │  [ Copy address ]     │  @react-native-clipboard/clipboard
- *   │                       │
- *   │  ⚠ Only send tokens   │  Warning banner — per design 112317.png
- *   │    supported on this  │
- *   │    network…           │
- *   └───────────────────────┘
- *
- * QR fetch is fire-and-forget on mount; on failure the screen renders
- * a textual fallback (the address itself) plus a Retry button — the
- * user can still copy/share the address without the QR.
- *
- * Send is intentionally out of scope; that flow lands as a separate
- * M3b PR with its own Sepolia smoke gate.
+ * Removes `NetworkBadge` (an EOA shares one EIP-55 address across all EVM
+ * networks) and renders:
+ *   1. Crisp white-framed QR (`getWalletQrSvg()`), loading spinner, or retry fallback
+ *   2. Full two-line EIP-55 address (`21` + `21` chars, selectable)
+ *   3. Side-by-side `Copy` (primary ink) and `Share` (outline) buttons
+ *   4. `"One address · every supported network"` dashed card with `ChainLogo`
+ *      emblems and names of all mainnet chains (plus testnets when `showTestnets` is `true`)
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ScrollView, Share, Text, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Clipboard from '@react-native-clipboard/clipboard';
 import { Button } from '../../components/Button';
-import { NetworkBadge } from '../../components/NetworkBadge';
+import { ChainLogo } from '../../components/ChainLogo';
 import { PageHeader } from '../../components/PageHeader';
 import { Spinner } from '../../components/Spinner';
 import { toast } from '../../components/Toast';
 import { useWallet } from '../../hooks/useWallet';
+import { visibleChains } from '../../lib/chains';
 import { getWalletHandle } from '../../lib/walletHandle';
 import type { UnlockedParamList } from '../../navigation/types';
+import { useNetworkStore } from '../../stores/networkStore';
 
 type Nav = NativeStackNavigationProp<UnlockedParamList, 'Receive'>;
 
@@ -51,12 +34,46 @@ type QrState =
   | { status: 'ready'; svg: string }
   | { status: 'error'; message: string };
 
-const QR_PIXEL_SIZE = 240;
+const QR_PIXEL_SIZE = 200;
+
+export function formatTwoLineAddress(address: string | undefined): string {
+  if (address === undefined || address.length === 0) {
+    return '—';
+  }
+  if (address.length <= 21) {
+    return address;
+  }
+  const mid = Math.ceil(address.length / 2);
+  return `${address.slice(0, mid)}\n${address.slice(mid)}`;
+}
+
+function selectShowTestnets(state: unknown): boolean {
+  if (
+    typeof state === 'object' &&
+    state !== null &&
+    'showTestnets' in state &&
+    typeof (state as { showTestnets?: unknown }).showTestnets === 'boolean'
+  ) {
+    return (state as { showTestnets: boolean }).showTestnets;
+  }
+  return false;
+}
 
 function ReceiveScreen() {
   const navigation = useNavigation<Nav>();
   const { address } = useWallet();
+  const showTestnets = useNetworkStore(selectShowTestnets);
   const [qr, setQr] = useState<QrState>({ status: 'loading' });
+
+  const chains = useMemo(() => visibleChains(showTestnets), [showTestnets]);
+  const mainnetNames = useMemo(
+    () =>
+      chains
+        .filter((c) => !c.testnet)
+        .map((c) => c.name)
+        .join(', '),
+    [chains],
+  );
 
   const fetchQr = useCallback(async () => {
     setQr({ status: 'loading' });
@@ -70,10 +87,10 @@ function ReceiveScreen() {
   }, []);
 
   useEffect(() => {
-    // `fetchQr` swallows its own errors into `setQr({ status: 'error' })`
-    // so the promise never rejects; the trailing `.then` only exists to
-    // satisfy `no-floating-promises` / `no-void` lint rules.
-    fetchQr().then(() => undefined, () => undefined);
+    fetchQr().then(
+      () => undefined,
+      () => undefined,
+    );
   }, [fetchQr]);
 
   const handleCopy = useCallback(() => {
@@ -85,9 +102,6 @@ function ReceiveScreen() {
   const handleShare = useCallback(async () => {
     if (address === undefined) return;
     try {
-      // `Share.share` resolves with `{ action: 'dismissedAction' }` on
-      // user cancel (no exception) — no special path needed. Catch only
-      // covers real failures (activity action threw, no-content edge).
       await Share.share({ message: address });
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : 'Share failed';
@@ -96,24 +110,22 @@ function ReceiveScreen() {
   }, [address]);
 
   return (
-    <View className="flex-1 bg-canvas">
+    <View className="flex-1 bg-paper">
       <PageHeader title="Receive" onBack={() => navigation.goBack()} />
       <ScrollView
-        // eslint-disable-next-line react-native/no-inline-styles -- padding token не существует в NativeWind preset, инлайн стабильнее.
+        // eslint-disable-next-line react-native/no-inline-styles -- bottom scroll breathing room.
         contentContainerStyle={{ paddingBottom: 32 }}
         className="flex-1"
       >
-        <View className="flex-row justify-center mt-4">
-          {/* NetworkBadge has `self-start` baked in; `flex-row justify-center`
-              on this row overrides the cross-axis pull so the pill renders
-              centred under the header instead of pinned to the left edge. */}
-          <NetworkBadge />
-        </View>
-
         <View
           accessibilityLabel="Receive QR code"
-          className="self-center mt-6 rounded-2xl bg-surface-card p-4 items-center justify-center"
-          style={{ width: QR_PIXEL_SIZE + 32, height: QR_PIXEL_SIZE + 32 }}
+          className="self-center mt-3 rounded-[22px] border border-line p-4 items-center justify-center"
+          // eslint-disable-next-line react-native/no-inline-styles -- QR background must stay pure white (`#FFFFFF`) in both light and dark modes for optical camera contrast.
+          style={{
+            width: QR_PIXEL_SIZE + 32,
+            height: QR_PIXEL_SIZE + 32,
+            backgroundColor: '#FFFFFF',
+          }}
         >
           {qr.status === 'loading' && <Spinner size="md" />}
           {qr.status === 'ready' && (
@@ -124,12 +136,17 @@ function ReceiveScreen() {
             />
           )}
           {qr.status === 'error' && (
-            <View accessibilityLabel="QR error" className="items-center">
-              <Text className="text-ink-muted text-xs text-center mb-3">
+            <View accessibilityLabel="QR error" className="items-center px-2">
+              <Text className="text-ink-2 text-xs text-center mb-3">
                 {qr.message}
               </Text>
               <Button
-                onPress={() => { fetchQr().then(() => undefined, () => undefined); }}
+                onPress={() => {
+                  fetchQr().then(
+                    () => undefined,
+                    () => undefined,
+                  );
+                }}
                 variant="secondary"
                 size="sm"
               >
@@ -139,34 +156,36 @@ function ReceiveScreen() {
           )}
         </View>
 
-        <View className="mx-6 mt-6 rounded-2xl bg-surface-card p-4">
-          <Text className="text-ink-muted text-xs uppercase tracking-wide mb-1">
-            Your address
-          </Text>
-          <Text
-            selectable
-            accessibilityLabel="Wallet address"
-            className="text-ink-primary text-sm font-mono"
-          >
-            {address ?? '—'}
-          </Text>
-        </View>
+        <Text
+          selectable
+          accessibilityLabel="Wallet address"
+          className="mx-7 mt-4 text-center text-ink-primary text-sm font-mono font-semibold leading-5"
+        >
+          {formatTwoLineAddress(address)}
+        </Text>
 
-        <View className="flex-row mx-6 mt-4 gap-3">
+        <View className="flex-row mx-5 mt-4 gap-2.5">
           <View className="flex-1">
             <Button
               onPress={handleCopy}
-              variant="secondary"
+              variant="primary"
+              size="sm"
               accessibilityLabel="Copy address"
               disabled={address === undefined}
             >
-              Copy address
+              Copy
             </Button>
           </View>
           <View className="flex-1">
             <Button
-              onPress={() => { handleShare().then(() => undefined, () => undefined); }}
+              onPress={() => {
+                handleShare().then(
+                  () => undefined,
+                  () => undefined,
+                );
+              }}
               variant="secondary"
+              size="sm"
               accessibilityLabel="Share address"
               disabled={address === undefined}
             >
@@ -175,10 +194,28 @@ function ReceiveScreen() {
           </View>
         </View>
 
-        <View className="mx-6 mt-6 rounded-2xl bg-semantic-warn/10 border border-semantic-warn p-3">
-          <Text className="text-ink-primary text-xs leading-relaxed">
-            Only send tokens supported on this network to this address.
-            Sending assets on another network may result in loss.
+        <View
+          accessibilityLabel="Supported networks summary"
+          className="mx-4 mt-5 rounded-rw-lg border border-dashed border-ink-3 px-4 py-3.5"
+        >
+          <Text className="text-[10.5px] font-mono font-semibold uppercase tracking-widest text-ink-3">
+            One address · every supported network
+          </Text>
+          <View className="flex-row flex-wrap gap-2.5 my-2.5">
+            {chains.map((c) => (
+              <ChainLogo
+                key={c.key}
+                chainId={c.chainId}
+                testnet={c.testnet}
+                name={c.name}
+                size={32}
+              />
+            ))}
+          </View>
+          <Text className="text-ink-2 text-xs leading-relaxed">
+            Same EVM address across {mainnetNames}
+            {showTestnets ? ' and the testnets' : ''}. Assets sent from other
+            networks will not arrive.
           </Text>
         </View>
       </ScrollView>

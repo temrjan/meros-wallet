@@ -20,18 +20,19 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import clsx from 'clsx';
 
 const buttonVariants = cva(
-  'rounded-md flex-row items-center justify-center',
+  'rounded-rw-lg flex-row items-center justify-center',
   {
     variants: {
       variant: {
-        primary: 'bg-accent-periwinkle',
-        secondary: 'bg-canvas border border-accent-periwinkle',
+        primary: 'bg-ink',
+        secondary: 'bg-transparent border-[1.5px] border-ink',
+        soft: 'bg-surface-2',
         ghost: 'bg-transparent',
         danger: 'bg-semantic-danger',
       },
       size: {
-        sm: 'px-3 py-1.5',
-        md: 'px-4 py-2.5',
+        sm: 'px-3.5 py-2.5 rounded-rw-md',
+        md: 'px-4 py-3',
         lg: 'px-6 py-3.5',
       },
     },
@@ -42,13 +43,14 @@ const buttonVariants = cva(
   },
 );
 
-const labelVariants = cva('font-medium text-center', {
+const labelVariants = cva('font-semibold text-center', {
   variants: {
     variant: {
-      primary: 'text-canvas',
-      secondary: 'text-accent-periwinkle',
-      ghost: 'text-accent-periwinkle',
-      danger: 'text-canvas',
+      primary: 'text-paper',
+      secondary: 'text-ink',
+      soft: 'text-ink',
+      ghost: 'text-ink',
+      danger: 'text-paper',
     },
     size: {
       sm: 'text-sm',

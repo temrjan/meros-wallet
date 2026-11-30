@@ -1,8 +1,9 @@
 /**
  * Spinner — Phase 3 M2 Commit 1.
  *
- * Thin wrapper around <ActivityIndicator>. Default color is
- * accent.periwinkle (theme-agnostic — same in both modes per palette).
+ * Thin wrapper around <ActivityIndicator>. Default color is the
+ * effective theme's `accent.periwinkle` (an ink tone), resolved the same
+ * way as `ActionRow`: an explicit user choice wins over the OS scheme.
  *
  * Note: <ActivityIndicator> only accepts 'small' | 'large' | number.
  * Plan size tokens map to native values: sm/md → 'small', lg → 'large'.
@@ -10,7 +11,8 @@
  */
 
 import React from 'react';
-import { ActivityIndicator } from 'react-native';
+import { ActivityIndicator, useColorScheme } from 'react-native';
+import { useThemeStore } from '../stores/themeStore';
 import { palette } from '../theme/tokens';
 
 type SpinnerSize = 'sm' | 'md' | 'lg';
@@ -29,13 +31,22 @@ interface SpinnerProps {
 
 export function Spinner({
   size = 'md',
-  color = palette.light.accent.periwinkle,
+  color,
   accessibilityLabel = 'Loading',
 }: SpinnerProps) {
+  const storeMode = useThemeStore((s) => s.mode);
+  const osScheme = useColorScheme();
+  const mode: 'light' | 'dark' =
+    storeMode === 'system'
+      ? osScheme === 'dark'
+        ? 'dark'
+        : 'light'
+      : storeMode;
+
   return (
     <ActivityIndicator
       size={NATIVE_SIZE[size]}
-      color={color}
+      color={color ?? palette[mode].accent.periwinkle}
       accessibilityLabel={accessibilityLabel}
     />
   );

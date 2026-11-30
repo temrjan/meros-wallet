@@ -6,8 +6,10 @@
  */
 
 export { ActionRow } from './ActionRow';
+export { AssetAvatar } from './AssetAvatar';
 export { BalanceCard } from './BalanceCard';
 export { Button } from './Button';
+export { ChainLogo } from './ChainLogo';
 export { HomeBanner } from './HomeBanner';
 export { Input } from './Input';
 export { Modal } from './Modal';
