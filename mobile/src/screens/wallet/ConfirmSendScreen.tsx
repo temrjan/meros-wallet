@@ -1,10 +1,10 @@
 /**
  * ConfirmSendScreen — Phase 5 M3b.
  *
- * Consumes `{ to, amountWei }` route params from `SendScreen`, fires
- * `previewSend` on mount, renders the resulting `SendPreview`
- * (to / amount / chain / fee + txguard verdict + findings), then
- * broadcasts via `sendEth` when the user taps Confirm.
+ * Consumes `{ to, amountWei, chainId }` route params from `SendScreen`,
+ * pins Rust to `chainId` and fires `previewSend` on mount, renders the
+ * resulting `SendPreview` (to / amount / chain / fee + TxGuard security
+ * check), then executes the operation on `chainId` when the user confirms.
  *
  *   ┌──────────────────────┐
  *   │ ← Back  Confirm send │
@@ -14,11 +14,12 @@
  *   │  │ Network  Eth  │   │  error   → message + Retry
  *   │  │ Fee      0.0… │   │
  *   │  └───────────────┘   │
- *   │  [ Allow / Warn ]    │  verdict
- *   │  description …       │
+ *   │  TxGuard check       │  verdict headline
+ *   │  ▓▓▓░░ Risk 55 / 100 │  risk meter
  *   │  • findings          │
  *   │  ─────────────────── │
- *   │  [Confirm send]      │  disabled on Block / isBroadcasting
+ *   │  [Confirm send]      │  "Send anyway" on Warn; disabled
+ *   │  (Change recipient)  │  "Sending is blocked" + this on Block
  *   └──────────────────────┘
  *
  * Decisions worth flagging for review:
@@ -43,9 +44,17 @@
  *   mid-broadcast was the "Network too slow" bug class (UI gives up
  *   while Rust later broadcasts; ADR-001 §2).
  *
+ * - **One chain for preview and signature.** Rust builds the preview on
+ *   its in-memory preferred chain, so the screen awaits
+ *   `setChainId(BigInt(chainId))` before `previewSend`. A preview whose
+ *   `route.chainId` differs from `chainId` (another caller moved the Rust
+ *   chain in between) never reaches the ready state: the screen shows a
+ *   retry error and Confirm stays disabled, so the user cannot sign a
+ *   transfer on a chain the preview did not describe.
+ *
  * - **Operation model (PR-3).** Confirm calls
- *   `executeOperation(chainId, [call])` with the explicit execution
- *   chain from `useNetworkStore` (`1n` when none was chosen). The
+ *   `executeOperation(chainId, [call])` with the chain from the route
+ *   params — the same chain the preview was checked against. The
  *   operation is journaled Rust-side before broadcast; after the hash
  *   is known the screen polls `getOperationStatus` a few times, then
  *   lands on the Activity tab where the merged history (journal +
@@ -54,9 +63,11 @@
  *   stays for the non-journaled `sendTransaction` path).
  *
  * - **Verdict.action mapping.**
- *   - `Allow` → primary CTA, standard flow
- *   - `Warn`  → primary CTA (enabled) + amber findings banner
- *   - `Block` → CTA disabled (red `danger` variant) + red banner
+ *   - `Allow` → "Confirm send", standard flow
+ *   - `Warn`  → "Send anyway" (enabled), warn-tinted screen
+ *   - `Block` → "Sending is blocked" (disabled, `danger` variant), a
+ *     secondary "Change recipient" that goes back to the form, and a
+ *     danger-tinted screen
  *
  * - **Post-broadcast UX.** Toast with truncated tx hash and in-app
  *   handoff to the Activity tab (tapping a row in Activity opens the
@@ -65,8 +76,8 @@
  *   balance updates while we navigate to Activity.
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ScrollView, Text, View, useColorScheme } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
@@ -83,10 +94,12 @@ import { Button } from '../../components/Button';
 import { PageHeader } from '../../components/PageHeader';
 import { Spinner } from '../../components/Spinner';
 import { toast } from '../../components/Toast';
+import { getChainById } from '../../lib/chains';
 import { formatWeiToEth } from '../../lib/ethAmount';
 import { getWalletHandle } from '../../lib/walletHandle';
-import { useNetworkStore } from '../../stores/networkStore';
+import { useThemeStore } from '../../stores/themeStore';
 import { useWalletStore } from '../../stores/walletStore';
+import { palette } from '../../theme/tokens';
 import type { UnlockedParamList } from '../../navigation/types';
 
 type Nav = NativeStackNavigationProp<UnlockedParamList, 'ConfirmSend'>;
@@ -152,6 +165,16 @@ function previewErrorMessage(e: unknown): string {
   return e instanceof Error ? e.message : 'Could not load preview';
 }
 
+/** Decimal chain id from the route params; anything else → `undefined`. */
+function parseRouteChainId(raw: string): bigint | undefined {
+  if (!/^[1-9]\d*$/.test(raw)) return undefined;
+  return BigInt(raw);
+}
+
+function chainLabel(chainId: bigint): string {
+  return getChainById(chainId)?.name ?? `Chain ${chainId.toString()}`;
+}
+
 function truncateAddress(address: string): string {
   if (address.length <= 12) return address;
   return `${address.slice(0, 6)}…${address.slice(-4)}`;
@@ -190,6 +213,40 @@ function verdictBannerClasses(action: ActionDto): string {
   }
 }
 
+function verdictMeterClass(action: ActionDto): string {
+  switch (action) {
+    case ActionDto.Block:
+      return 'bg-semantic-danger';
+    case ActionDto.Warn:
+      return 'bg-semantic-warn';
+    case ActionDto.Allow:
+      return 'bg-semantic-success';
+  }
+}
+
+function verdictTintKey(action: ActionDto): 'allow' | 'warn' | 'block' {
+  switch (action) {
+    case ActionDto.Block:
+      return 'block';
+    case ActionDto.Warn:
+      return 'warn';
+    case ActionDto.Allow:
+      return 'allow';
+  }
+}
+
+function primaryLabel(action: ActionDto | undefined): string {
+  switch (action) {
+    case ActionDto.Block:
+      return 'Sending is blocked';
+    case ActionDto.Warn:
+      return 'Send anyway';
+    case ActionDto.Allow:
+    case undefined:
+      return 'Confirm send';
+  }
+}
+
 interface RowProps {
   label: string;
   value: string;
@@ -213,32 +270,61 @@ function ConfirmSendScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<Nav>();
   const route = useRoute<ConfirmRoute>();
-  const { to, amountWei } = route.params;
+  const { to, amountWei, chainId: chainIdParam } = route.params;
   const { refresh } = useWalletStore(
     useShallow((s) => ({ refresh: s.refresh })),
   );
-  const executionChainId = useNetworkStore((s) => s.executionChainId);
+  const sendChainId = useMemo(() => parseRouteChainId(chainIdParam), [chainIdParam]);
+  // Same resolution as ActionRow: explicit user choice wins over OS.
+  const storeMode = useThemeStore((s) => s.mode);
+  const osScheme = useColorScheme();
+  const mode: 'light' | 'dark' =
+    storeMode === 'system'
+      ? osScheme === 'dark'
+        ? 'dark'
+        : 'light'
+      : storeMode;
 
   const [preview, setPreview] = useState<PreviewState>({ status: 'loading' });
   const [isBroadcasting, setIsBroadcasting] = useState(false);
 
   const runPreview = useCallback(async () => {
+    if (sendChainId === undefined) {
+      setPreview({
+        status: 'error',
+        message: 'Unknown network for this transfer. Go back and pick a network.',
+      });
+      return;
+    }
     setPreview({ status: 'loading' });
     const controller = new AbortController();
     const timeoutHandle = setTimeout(() => {
       controller.abort();
     }, RPC_TIMEOUT_MS);
     try {
-      const result = await getWalletHandle().previewSend(to, amountWei, {
+      const handle = getWalletHandle();
+      // Rust previews on its in-memory preferred chain: pin it to the
+      // chain chosen on Send before asking for the preview.
+      await handle.setChainId(sendChainId, { signal: controller.signal });
+      const result = await handle.previewSend(to, amountWei, {
         signal: controller.signal,
       });
+      if (result.route.chainId !== sendChainId) {
+        // The preview describes another chain than the one Confirm would
+        // sign on: never let it reach the ready state.
+        setPreview({
+          status: 'error',
+          message: `The preview was built for ${result.route.chainName}, not ${chainLabel(sendChainId)}. Retry to rebuild it.`,
+        });
+        return;
+      }
       setPreview({ status: 'ready', preview: result });
     } catch (e: unknown) {
       setPreview({ status: 'error', message: previewErrorMessage(e) });
     } finally {
       clearTimeout(timeoutHandle);
     }
-  }, [to, amountWei]);
+  }, [to, amountWei, sendChainId]);
 
   useEffect(() => {
     runPreview().catch(() => undefined);
@@ -251,13 +337,13 @@ function ConfirmSendScreen() {
     // of one extra `if` >> cost of two broadcasts on incrementing
     // nonces.
     if (isBroadcasting) return;
-    if (preview.status !== 'ready') return;
+    if (preview.status !== 'ready' || sendChainId === undefined) return;
     if (preview.preview.verdict.action === ActionDto.Block) return;
     setIsBroadcasting(true);
     try {
-      // Explicit chain: the user's execution chain, never ambient
-      // Rust-side state from the UI's perspective (ADR-001 §2).
-      const chainId = executionChainId;
+      // Explicit chain: the chain chosen on Send, which the ready preview
+      // was checked against — never ambient Rust-side state (ADR-001 §2).
+      const chainId = sendChainId;
       const handle = getWalletHandle();
       // No abort/timeout here on purpose: the operation is journaled
       // before broadcast, so a slow network no longer risks a lost
@@ -315,20 +401,30 @@ function ConfirmSendScreen() {
     } finally {
       setIsBroadcasting(false);
     }
-  }, [isBroadcasting, preview, to, amountWei, navigation, refresh, executionChainId]);
+  }, [isBroadcasting, preview, to, amountWei, navigation, refresh, sendChainId]);
 
-  const confirmDisabled =
-    isBroadcasting ||
-    preview.status !== 'ready' ||
-    preview.preview.verdict.action === ActionDto.Block;
+  const verdictAction =
+    preview.status === 'ready' ? preview.preview.verdict.action : undefined;
+  const isBlocked = verdictAction === ActionDto.Block;
 
-  const confirmVariant: 'danger' | 'primary' =
-    preview.status === 'ready' && preview.preview.verdict.action === ActionDto.Block
-      ? 'danger'
-      : 'primary';
+  const confirmDisabled = isBroadcasting || preview.status !== 'ready' || isBlocked;
+
+  const confirmVariant: 'danger' | 'primary' = isBlocked ? 'danger' : 'primary';
+
+  const ctaLabel = primaryLabel(verdictAction);
+
+  // Ambient screen tint for Warn / Block; Allow and the non-ready states
+  // keep the plain canvas.
+  const tint =
+    verdictAction === undefined || verdictAction === ActionDto.Allow
+      ? undefined
+      : palette[mode].verdictTint[verdictTintKey(verdictAction)];
 
   return (
-    <View className="flex-1 bg-canvas">
+    <View
+      className="flex-1 bg-canvas"
+      style={tint !== undefined ? { backgroundColor: tint } : undefined}
+    >
       <PageHeader title="Confirm send" onBack={() => navigation.goBack()} />
       <ScrollView
         className="flex-1"
@@ -383,8 +479,25 @@ function ConfirmSendScreen() {
               accessibilityLabel="Verdict badge"
               className={`mx-6 mt-4 rounded-2xl border p-3 ${verdictBannerClasses(preview.preview.verdict.action)}`}
             >
-              <Text className="text-ink-primary text-sm font-semibold mb-1">
+              <Text className="text-ink-muted text-xs uppercase tracking-wide mb-1">
+                TxGuard security check
+              </Text>
+              <Text className="text-ink-primary text-sm font-semibold mb-2">
                 {verdictHeadline(preview.preview.verdict.action)}
+              </Text>
+              <View className="h-1.5 rounded-full bg-ink-muted/20 overflow-hidden">
+                <View
+                  className={`h-full rounded-full ${verdictMeterClass(preview.preview.verdict.action)}`}
+                  style={{
+                    width: `${Math.max(0, Math.min(100, preview.preview.verdict.riskScore))}%`,
+                  }}
+                />
+              </View>
+              <Text
+                accessibilityLabel="Risk score"
+                className="text-ink-muted text-xs font-mono mt-1 mb-2"
+              >
+                {`Risk ${preview.preview.verdict.riskScore} / 100`}
               </Text>
               <Text className="text-ink-muted text-xs">
                 {preview.preview.verdict.description}
@@ -421,10 +534,22 @@ function ConfirmSendScreen() {
           size="lg"
           disabled={confirmDisabled}
           loading={isBroadcasting}
-          accessibilityLabel="Confirm send"
+          accessibilityLabel={ctaLabel}
         >
-          {isBroadcasting ? 'Sending…' : 'Confirm send'}
+          {isBroadcasting ? 'Sending…' : ctaLabel}
         </Button>
+        {isBlocked && (
+          <View className="mt-3">
+            <Button
+              onPress={() => navigation.goBack()}
+              variant="secondary"
+              size="lg"
+              accessibilityLabel="Change recipient"
+            >
+              Change recipient
+            </Button>
+          </View>
+        )}
       </View>
     </View>
   );

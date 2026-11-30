@@ -10,6 +10,11 @@
  * gone from this screen; the pendingTxCache write moved to the Rust
  * journal (asserted via `executeOperation` call args).
  *
+ * The chain comes from the route params: the screen pins Rust to it before
+ * the preview, refuses to sign a preview built for another chain, and
+ * executes on it. `Block` disables the primary action and offers a way
+ * back to the form.
+ *
  * All state-changing interactions wrapped in `await act(async () => …)`
  * to avoid Jest's "import after teardown" microtask race (same pattern
  * as SendScreen.test).
@@ -28,7 +33,6 @@ import ConfirmSendScreen from '../ConfirmSendScreen';
 import { mount as sharedMount } from '../../../testing/mount';
 import { getWalletHandle } from '../../../lib/walletHandle';
 import { toast } from '../../../components/Toast';
-import { useNetworkStore } from '../../../stores/networkStore';
 import { useWalletStore } from '../../../stores/walletStore';
 
 jest.mock('../../../lib/walletHandle', () => ({
@@ -41,17 +45,18 @@ jest.mock('../../../components/Toast', () => ({
 
 const mockNavigate = jest.fn();
 const mockGoBack = jest.fn();
+const DEFAULT_ROUTE_PARAMS = {
+  to: '0x97beed7ff45dfe2d5802686821a0196070cf1951',
+  amountWei: '500000000000000000',
+  chainId: '11155111',
+};
+let mockRouteParams = { ...DEFAULT_ROUTE_PARAMS };
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({
     navigate: mockNavigate,
     goBack: mockGoBack,
   }),
-  useRoute: () => ({
-    params: {
-      to: '0x97beed7ff45dfe2d5802686821a0196070cf1951',
-      amountWei: '500000000000000000',
-    },
-  }),
+  useRoute: () => ({ params: mockRouteParams }),
 }));
 
 const mockedGetWalletHandle = jest.mocked(getWalletHandle);
@@ -86,14 +91,17 @@ const SAMPLE_OPERATION = {
 };
 
 function mountWithBridge(opts: {
+  setChainId?: jest.Mock;
   previewSend?: jest.Mock;
   executeOperation?: jest.Mock;
   getOperationStatus?: jest.Mock;
 }): {
+  setChainId: jest.Mock;
   previewSend: jest.Mock;
   executeOperation: jest.Mock;
   getOperationStatus: jest.Mock;
 } {
+  const setChainId = opts.setChainId ?? jest.fn().mockResolvedValue(undefined);
   const previewSend = opts.previewSend ?? jest.fn().mockResolvedValue(SAMPLE_PREVIEW);
   const executeOperation =
     opts.executeOperation ?? jest.fn().mockResolvedValue(SAMPLE_OPERATION);
@@ -104,15 +112,36 @@ function mountWithBridge(opts: {
   // Cast through `unknown` — the test surface only needs these
   // methods; recreating the full WalletHandle shape would be noisy.
   mockedGetWalletHandle.mockReturnValue(
-    { previewSend, executeOperation, getOperationStatus } as unknown as ReturnType<
+    { setChainId, previewSend, executeOperation, getOperationStatus } as unknown as ReturnType<
       typeof getWalletHandle
     >,
   );
-  return { previewSend, executeOperation, getOperationStatus };
+  return { setChainId, previewSend, executeOperation, getOperationStatus };
 }
 
 function findByA11y(tree: renderer.ReactTestRenderer, label: string) {
   return tree.root.findByProps({ accessibilityLabel: label });
+}
+
+/** Every string rendered under `node`, joined. */
+function textUnder(node: renderer.ReactTestInstance): string {
+  return node
+    .findAll((n) => typeof n.props.children === 'string')
+    .map((n) => String(n.props.children))
+    .join(' ');
+}
+
+function previewWith(
+  action: ActionDto,
+  riskScore: number,
+  chainId: bigint = SAMPLE_PREVIEW.route.chainId,
+  chainName: string = SAMPLE_PREVIEW.route.chainName,
+) {
+  return {
+    ...SAMPLE_PREVIEW,
+    verdict: { ...SAMPLE_PREVIEW.verdict, action, riskScore },
+    route: { ...SAMPLE_PREVIEW.route, chainId, chainName },
+  };
 }
 
 // Shared mount registers the tree for global teardown (unmountAll in
@@ -127,9 +156,9 @@ describe('ConfirmSendScreen', () => {
     mockedToast.success.mockReset();
     mockedToast.error.mockReset();
     mockedToast.info.mockReset();
-    // Execution chain matches the preview route's chainId (11155111n)
-    // unless a test sets another one explicitly.
-    useNetworkStore.setState({ executionChainId: 11155111n });
+    // Route chain matches the preview route's chainId (11155111n) unless a
+    // test sets another one explicitly.
+    mockRouteParams = { ...DEFAULT_ROUTE_PARAMS };
     // Reset the in-memory store between tests so `refresh` calls are
     // isolated.
     useWalletStore.setState({
@@ -151,6 +180,43 @@ describe('ConfirmSendScreen', () => {
     // After resolve, loading view is gone — guard against false-positive
     // by asserting ready-state badge is present.
     expect(() => findByA11y(tree, 'Verdict badge')).not.toThrow();
+  });
+
+  it('pins Rust to the route chain and waits for it before building the preview', async () => {
+    let resolveSetChain: () => void = () => undefined;
+    const setChainId = jest.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveSetChain = resolve;
+        }),
+    );
+    const { previewSend } = mountWithBridge({ setChainId });
+    const tree = await mount();
+    expect(setChainId).toHaveBeenCalledWith(11155111n, { signal: expect.any(AbortSignal) });
+    expect(previewSend).not.toHaveBeenCalled();
+    expect(findByA11y(tree, 'Confirm send').props.disabled).toBe(true);
+
+    await act(async () => {
+      resolveSetChain();
+    });
+    expect(previewSend).toHaveBeenCalledTimes(1);
+    expect(setChainId.mock.invocationCallOrder[0]).toBeLessThan(
+      previewSend.mock.invocationCallOrder[0],
+    );
+    expect(findByA11y(tree, 'Confirm send').props.disabled).toBe(false);
+  });
+
+  it('an unparseable route chain id never reaches the bridge', async () => {
+    mockRouteParams = { ...DEFAULT_ROUTE_PARAMS, chainId: 'not-a-chain' };
+    const { setChainId, previewSend, executeOperation } = mountWithBridge({});
+    const tree = await mount();
+    expect(setChainId).not.toHaveBeenCalled();
+    expect(previewSend).not.toHaveBeenCalled();
+    expect(() => findByA11y(tree, 'Preview error')).not.toThrow();
+    await act(async () => {
+      findByA11y(tree, 'Confirm send').props.onPress();
+    });
+    expect(executeOperation).not.toHaveBeenCalled();
   });
 
   it('shows the error fallback when previewSend throws', async () => {
@@ -252,6 +318,19 @@ describe('ConfirmSendScreen', () => {
     expect(findByA11y(tree, 'Confirm send').props.disabled).toBe(false);
   });
 
+  it.each([
+    ['Allow', ActionDto.Allow, 4, 'Confirm send'],
+    ['Warn', ActionDto.Warn, 55, 'Send anyway'],
+    ['Block', ActionDto.Block, 96, 'Sending is blocked'],
+  ])('shows the TxGuard check with its risk score for verdict %s', async (_name, action, risk, cta) => {
+    mountWithBridge({ previewSend: jest.fn().mockResolvedValue(previewWith(action, risk)) });
+    const tree = await mount();
+    const badge = textUnder(findByA11y(tree, 'Verdict badge'));
+    expect(badge).toContain('TxGuard security check');
+    expect(findByA11y(tree, 'Risk score').props.children).toBe(`Risk ${risk} / 100`);
+    expect(textUnder(findByA11y(tree, cta))).toContain(cta);
+  });
+
   it('enables Confirm on Warn verdict (with findings rendered)', async () => {
     const warnPreview = {
       ...SAMPLE_PREVIEW,
@@ -273,7 +352,7 @@ describe('ConfirmSendScreen', () => {
       previewSend: jest.fn().mockResolvedValue(warnPreview),
     });
     const tree = await mount();
-    expect(findByA11y(tree, 'Confirm send').props.disabled).toBe(false);
+    expect(findByA11y(tree, 'Send anyway').props.disabled).toBe(false);
   });
 
   it('disables Confirm on Block verdict and switches to danger variant', async () => {
@@ -290,9 +369,37 @@ describe('ConfirmSendScreen', () => {
       previewSend: jest.fn().mockResolvedValue(blockPreview),
     });
     const tree = await mount();
-    const confirm = findByA11y(tree, 'Confirm send');
+    const confirm = findByA11y(tree, 'Sending is blocked');
     expect(confirm.props.disabled).toBe(true);
+    expect(() => findByA11y(tree, 'Confirm send')).toThrow();
   });
+
+  it('Block offers Change recipient, which goes back to the form without sending', async () => {
+    const { executeOperation } = mountWithBridge({
+      previewSend: jest.fn().mockResolvedValue(previewWith(ActionDto.Block, 96)),
+    });
+    const tree = await mount();
+    const change = findByA11y(tree, 'Change recipient');
+    expect(change.props.disabled).toBeFalsy();
+    expect(textUnder(change)).toContain('Change recipient');
+    await act(async () => {
+      change.props.onPress();
+    });
+    expect(mockGoBack).toHaveBeenCalledTimes(1);
+    expect(executeOperation).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Allow', ActionDto.Allow],
+    ['Warn', ActionDto.Warn],
+  ])(
+    'does not offer Change recipient on verdict %s',
+    async (_name, action) => {
+      mountWithBridge({ previewSend: jest.fn().mockResolvedValue(previewWith(action, 10)) });
+      const tree = await mount();
+      expect(() => findByA11y(tree, 'Change recipient')).toThrow();
+    },
+  );
 
   it('executes the operation and navigates to Activity on Confirm tap', async () => {
     const { executeOperation, getOperationStatus } = mountWithBridge({});
@@ -314,20 +421,55 @@ describe('ConfirmSendScreen', () => {
     expect(mockNavigate).toHaveBeenCalledWith('Tabs', { screen: 'Activity' });
   });
 
-  it('explicit network choice overrides the preview route chain', async () => {
-    useNetworkStore.setState({ executionChainId: 1n });
-    const { executeOperation } = mountWithBridge({});
+  it('a preview built for another chain than the route chain cannot be signed', async () => {
+    mockRouteParams = { ...DEFAULT_ROUTE_PARAMS, chainId: '1' };
+    // Rust answers with a Sepolia route although the user chose Ethereum.
+    const previewSend = jest
+      .fn()
+      .mockResolvedValueOnce(SAMPLE_PREVIEW)
+      .mockResolvedValueOnce(previewWith(ActionDto.Allow, 0, 1n, 'Ethereum'));
+    const { setChainId, executeOperation } = mountWithBridge({ previewSend });
     const tree = await mount();
+
+    expect(errorText(tree)).toContain('Sepolia');
+    expect(() => findByA11y(tree, 'Verdict badge')).toThrow();
+    expect(findByA11y(tree, 'Confirm send').props.disabled).toBe(true);
     await act(async () => {
       findByA11y(tree, 'Confirm send').props.onPress();
     });
-    expect(executeOperation).toHaveBeenCalledWith(1n, [
+    expect(executeOperation).not.toHaveBeenCalled();
+
+    // Retry pins the chain again; a matching preview unlocks Confirm.
+    await act(async () => {
+      findByA11y(tree, 'Retry preview').props.onPress();
+    });
+    expect(setChainId).toHaveBeenCalledTimes(2);
+    expect(setChainId).toHaveBeenLastCalledWith(1n, { signal: expect.any(AbortSignal) });
+    expect(findByA11y(tree, 'Confirm send').props.disabled).toBe(false);
+  });
+
+  it.each([
+    ['Allow', ActionDto.Allow, 'Confirm send'],
+    ['Warn', ActionDto.Warn, 'Send anyway'],
+  ])('verdict %s executes on the route chain and lands on Activity', async (_name, action, cta) => {
+    mockRouteParams = { ...DEFAULT_ROUTE_PARAMS, chainId: '8453' };
+    const { setChainId, executeOperation } = mountWithBridge({
+      previewSend: jest.fn().mockResolvedValue(previewWith(action, 20, 8453n, 'Base')),
+      executeOperation: jest.fn().mockResolvedValue({ ...SAMPLE_OPERATION, chainId: 8453n }),
+    });
+    const tree = await mount();
+    expect(setChainId).toHaveBeenCalledWith(8453n, { signal: expect.any(AbortSignal) });
+    await act(async () => {
+      findByA11y(tree, cta).props.onPress();
+    });
+    expect(executeOperation).toHaveBeenCalledWith(8453n, [
       {
         to: '0x97beed7ff45dfe2d5802686821a0196070cf1951',
         valueWei: '500000000000000000',
         data: '0x',
       },
     ]);
+    expect(mockNavigate).toHaveBeenCalledWith('Tabs', { screen: 'Activity' });
   });
 
   it('a failed status observed by polling never reaches the success path', async () => {
@@ -420,7 +562,7 @@ describe('ConfirmSendScreen', () => {
     // Force onPress to fire even though button is disabled — defense
     // check that the handler itself refuses to broadcast.
     await act(async () => {
-      findByA11y(tree, 'Confirm send').props.onPress();
+      findByA11y(tree, 'Sending is blocked').props.onPress();
     });
     expect(executeOperation).not.toHaveBeenCalled();
   });

@@ -82,13 +82,16 @@ export type BackupPhraseStackParamList = {
 // `Scan`, etc. here too.
 //
 // Phase 5 M3b adds the `Send` / `ConfirmSend` pair. `Send` is the
-// input form; `ConfirmSend` consumes `{ to, amountWei }` route params
-// to drive the preview + broadcast lifecycle. Both push above Tabs
-// (no tab bar) for the same full-screen-flow reason as Receive.
+// input form; `ConfirmSend` consumes `{ to, amountWei, chainId }` route
+// params to drive the preview + broadcast lifecycle. `chainId` is the
+// chain the user chose on `Send`, as a decimal string (bigint route params
+// trip the serializable-state warning); the preview and the signature are
+// both built for it. Both push above Tabs (no tab bar) for the same
+// full-screen-flow reason as Receive.
 export type UnlockedParamList = {
   Tabs: NavigatorScreenParams<TabsParamList>;
   Receive: undefined;
   Send: undefined;
-  ConfirmSend: { to: string; amountWei: string };
+  ConfirmSend: { to: string; amountWei: string; chainId: string };
   BackupPhrase: NavigatorScreenParams<BackupPhraseStackParamList>;
 };
