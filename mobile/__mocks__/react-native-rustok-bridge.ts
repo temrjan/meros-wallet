@@ -70,11 +70,11 @@ export type VerdictDto = {
 };
 
 // Mirrors `enum SendErrorKind` / `enum RpcErrorKind` from the generated
-// bindings (`packages/.../src/generated/rustok_mobile_bindings.ts:2469`
-// and the RpcErrorKind block below it). Numeric enums, declaration order
-// matches `crates/rustok-mobile-bindings/src/error.rs:119` and `:133`.
+// bindings (`packages/.../src/generated/rustok_mobile_bindings.ts`). Numeric
+// enums, declaration order matches `crates/rustok-mobile-bindings/src/error.rs`.
+// A txguard block is not a `SendErrorKind`: it is its own variant,
+// `BindingsError.Blocked`, carrying the verdict's risk score and reason.
 export enum SendErrorKind {
-  Blocked,
   Routing,
   Transaction,
 }
@@ -101,6 +101,14 @@ class SendError_ extends Error {
   }
 }
 
+class BlockedError_ extends Error {
+  readonly inner: Readonly<{ riskScore: number; reason: string }>;
+  constructor(inner: { riskScore: number; reason: string }) {
+    super('BindingsError.Blocked');
+    this.inner = Object.freeze(inner);
+  }
+}
+
 class RpcError_ extends Error {
   readonly inner: Readonly<{ kind: RpcErrorKind }>;
   constructor(inner: { kind: RpcErrorKind }) {
@@ -111,6 +119,7 @@ class RpcError_ extends Error {
 
 export const BindingsError = Object.freeze({
   Send: SendError_,
+  Blocked: BlockedError_,
   Rpc: RpcError_,
 });
 
@@ -126,6 +135,7 @@ export class WalletHandle {
   getChainId = jest.fn().mockResolvedValue(undefined);
   setChainId = jest.fn().mockResolvedValue(undefined);
   lockWallet = jest.fn().mockResolvedValue(undefined);
+  wipeWallet = jest.fn().mockResolvedValue(undefined);
   isProxyEnabled = jest.fn().mockResolvedValue(false);
   setProxyEnabled = jest.fn().mockResolvedValue(undefined);
   // Phase 5 M3a — Receive screen renders this as inline SVG. Benign

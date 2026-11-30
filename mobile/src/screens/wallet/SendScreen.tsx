@@ -9,10 +9,10 @@
  *
  *   ┌──────────────────────┐
  *   │ ← Back   Send ETH    │
- *   │      [Sepolia]       │  NetworkBadge — primary chain (see
- *   │  RECIPIENT           │  caveat below); router on the next
- *   │  [0x...           ]  │  screen may pick a different chain
- *   │  AMOUNT  Bal: 0.5 ETH│  based on balance.
+ *   │      [Base]          │  NetworkBadge — the execution chain;
+ *   │  RECIPIENT           │  tap opens the "Send from" sheet
+ *   │  [0x...           ]  │
+ *   │  AMOUNT  Bal: 0.5 ETH│
  *   │  [0.00     ETH MAX]  │
  *   │  (hint about MAX)    │
  *   │  Network fee  next…  │
@@ -25,24 +25,36 @@
  * `parse_u256` inside `previewSend` / `sendEth`.
  *
  * Displayed balance, `insufficientFunds`, and `MAX` are scoped to the
- * currently selected chain (`chainId ?? 1n`, matching `WalletService`'s
- * `primary_chain_id()` fallback) from `balance.chains` so funds on one
- * network (e.g. Sepolia) never mask an empty balance on another.
+ * current execution chain (`executionChainId`, `1n` by default) from
+ * `balance.chains` so funds on one network (e.g. Sepolia) never mask an
+ * empty balance on another.
+ *
+ * Initial chain: once `balance` is loaded, the screen checks the execution
+ * chain a single time (see `pickInitialSendChain`). A funded, healthy chain
+ * is kept; an empty or failed one is replaced by the visible healthy chain
+ * holding the most ETH. Later balance refreshes never override the user's
+ * pick in the "Send from" sheet.
+ *
+ * The chosen chain crosses to `ConfirmSend` as a decimal string, so the
+ * preview and the signature are built for exactly this chain.
  */
 
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import type { UnifiedBalance } from 'react-native-rustok-bridge';
 import { Button } from '../../components/Button';
 import { Modal } from '../../components/Modal';
+import { ChainLogo } from '../../components/ChainLogo';
 import { NetworkBadge } from '../../components/NetworkBadge';
-import { CHAIN_NAMES } from '../../lib/chainExplorer';
 import { PageHeader } from '../../components/PageHeader';
 import { useNetwork } from '../../hooks/useNetwork';
 import { useWallet } from '../../hooks/useWallet';
+import { visibleChains } from '../../lib/chains';
 import { formatWeiToEth, parseEthToWei } from '../../lib/ethAmount';
+import { useNetworkStore } from '../../stores/networkStore';
 import { typography } from '../../theme/tokens';
 import type { UnlockedParamList } from '../../navigation/types';
 
@@ -63,19 +75,90 @@ function strippedAmount(weiDec: string): string {
   return formatWeiToEth(weiDec).replace(' ETH', '');
 }
 
+/** Ethereum mainnet: the fallback when no visible chain is healthy. */
+const FALLBACK_CHAIN_ID = 1n;
+
+/** Native balance of `chainId` in `balance.chains`; absent or malformed → `0n`. */
+function chainWei(balance: UnifiedBalance, chainId: bigint): bigint {
+  const entry = balance.chains.find((c) => c.chainId === chainId);
+  if (entry === undefined) return 0n;
+  try {
+    return BigInt(entry.balanceWei);
+  } catch {
+    return 0n;
+  }
+}
+
+/**
+ * Chain the send form should start on.
+ *
+ * - The current chain is kept when it is healthy (not in `failedChainIds`)
+ *   and holds a non-zero balance.
+ * - Otherwise the visible (`!testnet || showTestnets`) healthy chain with
+ *   the highest balance wins; ties go to the earlier chain in
+ *   `supportedChains()` order.
+ * - When no visible healthy chain holds funds and the current chain failed,
+ *   the first visible healthy chain is used (`1n` when there is none).
+ * - When no visible healthy chain holds funds and the current chain is
+ *   healthy, it is kept.
+ */
+function pickInitialSendChain(
+  current: bigint,
+  balance: UnifiedBalance,
+  showTestnets: boolean,
+): bigint {
+  const failed = new Set(balance.failedChainIds);
+  const currentFailed = failed.has(current);
+  if (!currentFailed && chainWei(balance, current) > 0n) return current;
+
+  const healthy = visibleChains(showTestnets).filter((c) => !failed.has(c.chainId));
+  let best: bigint | undefined;
+  let bestWei = 0n;
+  for (const chain of healthy) {
+    const wei = chainWei(balance, chain.chainId);
+    if (wei > bestWei) {
+      best = chain.chainId;
+      bestWei = wei;
+    }
+  }
+  if (best !== undefined) return best;
+  if (currentFailed) return healthy[0]?.chainId ?? FALLBACK_CHAIN_ID;
+  return current;
+}
+
 function SendScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<Nav>();
   const { balance } = useWallet();
-  const { chainId, setChainId } = useNetwork();
+  const { executionChainId, setExecutionChainId } = useNetwork();
+  const showTestnets = useNetworkStore((s) => s.showTestnets);
   const [recipient, setRecipient] = useState('');
   const [amount, setAmount] = useState('');
   const [maxApplied, setMaxApplied] = useState(false);
   const [selectorOpen, setSelectorOpen] = useState(false);
 
-  // Match `WalletService::preview_send` fallback: when no preferred chain
-  // has been selected yet, Rust routes against `primary_chain_id()` (1n).
-  const activeChainId = chainId ?? 1n;
+  const activeChainId = executionChainId;
+
+  // One check per mount, on the first loaded balance: a later refresh must
+  // not move the user off a chain they picked in the sheet.
+  const initialChainChecked = useRef(false);
+  useEffect(() => {
+    if (initialChainChecked.current || balance === undefined) return;
+    initialChainChecked.current = true;
+    const next = pickInitialSendChain(executionChainId, balance, showTestnets);
+    if (next !== executionChainId) {
+      setExecutionChainId(next);
+    }
+  }, [balance, executionChainId, showTestnets, setExecutionChainId]);
+
+  const sheetChains = useMemo(() => {
+    const failed = new Set(balance?.failedChainIds ?? []);
+    return visibleChains(showTestnets).map((chain) => ({
+      chain,
+      failed: failed.has(chain.chainId),
+      balanceWei: balance?.chains.find((c) => c.chainId === chain.chainId)?.balanceWei,
+    }));
+  }, [balance, showTestnets]);
 
   const selectedChainBalance = useMemo(() => {
     if (balance === undefined) return undefined;
@@ -123,8 +206,9 @@ function SendScreen() {
     navigation.navigate('ConfirmSend', {
       to: trimmedRecipient,
       amountWei: amountWei.toString(),
+      chainId: activeChainId.toString(),
     });
-  }, [canReview, amountWei, trimmedRecipient, navigation]);
+  }, [canReview, amountWei, trimmedRecipient, navigation, activeChainId]);
 
   return (
     <View className="flex-1 bg-canvas">
@@ -222,36 +306,52 @@ function SendScreen() {
       <Modal
         isOpen={selectorOpen}
         onClose={() => setSelectorOpen(false)}
-        snapPoints={['40%']}
+        // Room for every visible chain row (logo + balance) with testnets on.
+        snapPoints={['60%']}
       >
         <Text className="text-ink-primary text-lg font-medium mb-4">
-          Select network
+          Send from
         </Text>
-        {Array.from(CHAIN_NAMES.entries()).map(([id, name]) => {
-          const active = id === activeChainId;
+        {sheetChains.map(({ chain, failed, balanceWei: rowWei }) => {
+          const active = chain.chainId === activeChainId;
           return (
             <Pressable
-              key={id.toString()}
+              key={chain.key}
+              disabled={failed}
               onPress={() => {
-                setChainId(id);
+                // A failed chain has no fresh balance or nonce: never sign on it.
+                if (failed) return;
+                setExecutionChainId(chain.chainId);
                 setMaxApplied(false);
                 setSelectorOpen(false);
               }}
-              accessibilityLabel={name}
-              className={`flex-row items-center justify-between py-3 border-b border-ink-muted/20 ${
+              accessibilityLabel={chain.name}
+              accessibilityState={{ disabled: failed, selected: active }}
+              className={`flex-row items-center py-3 border-b border-ink-muted/20 ${
                 active ? 'bg-surface-card/50' : ''
-              }`}
+              } ${failed ? 'opacity-50' : ''}`}
             >
-              <Text
-                className={`text-base ${
-                  active ? 'text-ink-primary font-semibold' : 'text-ink-primary'
-                }`}
-              >
-                {name}
-              </Text>
-              {active && (
-                <Text className="text-semantic-success text-sm">✓</Text>
+              <ChainLogo chainId={chain.chainId} testnet={chain.testnet} name={chain.name} size={32} />
+              <View className="flex-1 ml-3">
+                <Text
+                  className={`text-base ${
+                    active ? 'text-ink-primary font-semibold' : 'text-ink-primary'
+                  }`}
+                >
+                  {chain.name}
+                </Text>
+                {chain.testnet && <Text className="text-ink-muted text-xs">Testnet</Text>}
+              </View>
+              {failed ? (
+                <Text className="text-semantic-danger text-xs">Couldn't refresh</Text>
+              ) : (
+                rowWei !== undefined && (
+                  <Text className="text-ink-primary text-sm">{formatWeiToEth(rowWei)}</Text>
+                )
               )}
+              <View className="w-6 items-end">
+                {active && <Text className="text-semantic-success text-sm">✓</Text>}
+              </View>
             </Pressable>
           );
         })}

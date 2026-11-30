@@ -1,15 +1,16 @@
 /**
  * ActivityScreen — render smoke. Same pattern as ActionRow.test.tsx
  * (avoids deep tree inspection that can trigger Jest teardown races).
- * Stores are mocked at the module boundary so the screen mounts
- * without exercising real Zustand state. Real coverage for
- * state-machine + chain-aware copy lives in
- * `stores/__tests__/activityStore.test.ts` (data layer) and
- * physical-device smoke testing.
+ * The activity and wallet stores are mocked at the module boundary;
+ * the network store is the real one, because the screen shows only the
+ * entries of its `executionChainId`. Real coverage for the data layer
+ * lives in `stores/__tests__/activityStore.test.ts` and physical-device
+ * smoke testing.
  */
 
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
+import { useNetworkStore } from '../../../stores/networkStore';
 
 type ActivityPhase = 'idle' | 'loading' | 'loaded' | 'error';
 type Entry = {
@@ -65,8 +66,9 @@ jest.mock('../../../stores/walletStore', () => ({
   ),
 }));
 
+const mockTransactionRow = jest.fn((_props: { entry: Entry }) => null);
 jest.mock('../../../components/TransactionRow', () => ({
-  TransactionRow: () => null,
+  TransactionRow: (props: { entry: Entry }) => mockTransactionRow(props),
 }));
 
 jest.mock('../../../components/Toast', () => ({
@@ -84,7 +86,10 @@ describe('ActivityScreen', () => {
     mockFetch.mockClear();
     mockAbort.mockClear();
     mockWalletRefresh.mockClear();
+    mockTransactionRow.mockClear();
     mockActivityState = { phase: 'idle', entries: [], error: undefined };
+    // The fixtures below sit on Sepolia.
+    useNetworkStore.setState({ executionChainId: 11155111n });
     mockWalletAddress = '0x6f7c8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f';
     // No jest.resetModules() here (same call is disabled in
     // SettingsScreen.test.tsx): a fresh module registry gives the screen a
@@ -134,6 +139,34 @@ describe('ActivityScreen', () => {
     };
     const Screen = loadScreen();
     expect(() => renderer.create(<Screen />)).not.toThrow();
+  });
+
+  it('lists only the entries of the selected chain from the all-chain store', async () => {
+    const row = (txHash: string, chainId: bigint, chainName: string): Entry => ({
+      txHash,
+      chainId,
+      chainName,
+      from: '0x6f7c8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f',
+      to: '0xaaaa1111bbbb2222cccc3333dddd4444eeee5555',
+      valueFormatted: '0.001 ETH',
+      timestamp: 1_700_000_000n,
+      timeAgo: '1m ago',
+      status: 'confirmed',
+    });
+    mockActivityState = {
+      phase: 'loaded',
+      entries: [
+        row('0xsepolia', 11155111n, 'Sepolia'),
+        row('0xbase', 8453n, 'Base'),
+      ],
+      error: undefined,
+    };
+    const Screen = loadScreen();
+    await act(async () => {
+      renderer.create(<Screen />);
+    });
+    const listed = mockTransactionRow.mock.calls.map(([p]) => p.entry.txHash);
+    expect(new Set(listed)).toEqual(new Set(['0xsepolia']));
   });
 
   it('auto-polls while an entry is pending and refreshes wallet balance once confirmed', async () => {

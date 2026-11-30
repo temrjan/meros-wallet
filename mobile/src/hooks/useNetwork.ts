@@ -8,8 +8,8 @@ import { useNetworkStore } from '../stores/networkStore';
 export function useNetwork() {
   return useNetworkStore(
     useShallow((s) => ({
-      chainId: s.chainId,
-      setChainId: s.setChainId,
+      executionChainId: s.executionChainId,
+      setExecutionChainId: s.setExecutionChainId,
       hydrate: s.hydrate,
     })),
   );

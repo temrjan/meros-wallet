@@ -1,10 +1,8 @@
 /**
  * NetworkBadge — Phase 3 M4 C2.
  *
- * Pill that renders the current EVM chain name, sourced from
- * `useNetworkStore`. Returns `null` when chainId is undefined (boot
- * before hydration, or no wallet) so layout does not reserve space
- * for a missing badge.
+ * Pill that renders the name of the current execution chain, sourced
+ * from `useNetworkStore` (`1n` Ethereum when none was chosen).
  *
  * Known chains have hand-rolled labels; unknown chains fall back to
  * `Chain {id}`. As the supported chain set grows, lift the lookup
@@ -24,10 +22,8 @@ function nameFor(chainId: bigint): string {
 }
 
 export function NetworkBadge() {
-  const chainId = useNetworkStore((s) => s.chainId);
-  if (chainId === undefined) return null;
-
-  const label = nameFor(chainId);
+  const executionChainId = useNetworkStore((s) => s.executionChainId);
+  const label = nameFor(executionChainId);
   return (
     <View
       className="bg-canvas border border-ink-muted rounded-full px-3 py-1 self-start"

@@ -70,9 +70,13 @@ jest.mock('../../../lib/pickQuizQuestions', () => ({
 }));
 
 const mockSetPhraseBackupPending = jest.fn();
+const mockSetPhraseBackupLost = jest.fn();
 jest.mock('../../../stores/pinSetupStore', () => ({
   usePinSetupStore: {
-    getState: () => ({ setPhraseBackupPending: mockSetPhraseBackupPending }),
+    getState: () => ({
+      setPhraseBackupPending: mockSetPhraseBackupPending,
+      setPhraseBackupLost: mockSetPhraseBackupLost,
+    }),
   },
 }));
 
@@ -90,7 +94,16 @@ jest.mock('../../../components', () => ({
   },
 }));
 
+import { BackHandler } from 'react-native';
 import QuizScreen from '../QuizScreen';
+
+const backHandlers: Array<() => boolean | null | undefined> = [];
+jest.spyOn(BackHandler, 'addEventListener').mockImplementation(
+  (_event, handler) => {
+    backHandlers.push(handler);
+    return { remove: () => undefined };
+  },
+);
 
 const FIXED_QUESTIONS = [
   {
@@ -146,6 +159,24 @@ describe('QuizScreen', () => {
     mockPickQuizQuestions.mockReturnValue([...FIXED_QUESTIONS]);
   });
 
+  it('hardware back is consumed while the words are in memory', async () => {
+    mockOnboardingState = {
+      step: 'mnemonic_revealed',
+      walletId: '0xabc',
+      mnemonic: TEST_MNEMONIC,
+    };
+    backHandlers.length = 0;
+    await act(async () => {
+      renderer.create(<QuizScreen />);
+      await flushAll();
+    });
+    const handler = backHandlers[backHandlers.length - 1];
+    expect(handler).toBeDefined();
+    expect(handler?.()).toBe(true);
+    expect(mockDispatch).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
   it('renders Spinner fallback when state.step !== mnemonic_revealed', () => {
     expect(() => renderer.create(<QuizScreen />)).not.toThrow();
     expect(mockPickQuizQuestions).not.toHaveBeenCalled();
@@ -198,7 +229,7 @@ describe('QuizScreen', () => {
     expect(mockDispatch).not.toHaveBeenCalled();
   });
 
-  it('pass flow: all-correct submission clears mnemonic + drops backup flag + dispatches reset to Tabs', async () => {
+  it('pass flow: all-correct submission clears mnemonic + drops the pending and lost flags + dispatches reset to Tabs', async () => {
     mockOnboardingState = {
       step: 'mnemonic_revealed',
       walletId: '0xabc',
@@ -225,6 +256,7 @@ describe('QuizScreen', () => {
     });
     expect(mockClearMnemonic).toHaveBeenCalledTimes(1);
     expect(mockSetPhraseBackupPending).toHaveBeenCalledWith(false);
+    expect(mockSetPhraseBackupLost).toHaveBeenCalledWith(false);
     expect(mockDispatch).toHaveBeenCalledTimes(1);
     expect(mockDispatch.mock.calls[0]?.[0]).toEqual({
       type: 'RESET',
@@ -270,6 +302,7 @@ describe('QuizScreen', () => {
     );
     expect(mockClearMnemonic).not.toHaveBeenCalled();
     expect(mockSetPhraseBackupPending).not.toHaveBeenCalled();
+    expect(mockSetPhraseBackupLost).not.toHaveBeenCalled();
     expect(mockDispatch).not.toHaveBeenCalled();
   });
 

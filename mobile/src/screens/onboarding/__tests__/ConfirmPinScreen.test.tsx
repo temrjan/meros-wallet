@@ -11,6 +11,7 @@
  *   verifyPin                           → @/lib/pinHash
  *   getOrCreateUnlockSecret/wipeUnlockSecret → @/lib/unlockSecret
  *   getWalletHandle().createWallet      → @/lib/walletHandle
+ *   onboardingStore (backup prompt)     → real store, reset per test
  *   pinSetupStore actions               → @/stores/pinSetupStore
  *   walletStore.refresh + phase getter  → @/stores/walletStore
  *   toast.success/error/info            → @/components
@@ -28,7 +29,9 @@ const mockExpectedHash = '$argon2id$v=19$m=65536,t=3,p=4$YWJj$ZGVm';
 // render; returning a fresh object would invalidate `useEffect`'s
 // `navigation` dep and trigger an infinite re-run loop.
 const mockNavigationObj = { navigate: mockNavigate, goBack: mockGoBack };
-const mockRouteObj = { params: { expectedHash: mockExpectedHash } };
+const mockRouteObj: {
+  params: { expectedHash: string; walletAlreadyCreated?: boolean };
+} = { params: { expectedHash: mockExpectedHash } };
 
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => mockNavigationObj,
@@ -50,8 +53,12 @@ jest.mock('../../../lib/unlockSecret', () => ({
 }));
 
 const mockCreateWallet = jest.fn();
+const mockRevealMnemonic = jest.fn();
 jest.mock('../../../lib/walletHandle', () => ({
-  getWalletHandle: () => ({ createWallet: mockCreateWallet }),
+  getWalletHandle: () => ({
+    createWallet: mockCreateWallet,
+    revealMnemonicForOnboarding: mockRevealMnemonic,
+  }),
 }));
 
 const mockSetPinHash = jest.fn();
@@ -111,6 +118,7 @@ jest.mock('../../../components/PinDots', () => ({
 }));
 
 import ConfirmPinScreen from '../ConfirmPinScreen';
+import { useOnboardingStore } from '../../../stores/onboardingStore';
 
 const PIN = '123456';
 
@@ -146,6 +154,8 @@ describe('ConfirmPinScreen', () => {
     pinPadProps.onPressDigit = undefined;
     pinPadProps.onPressBackspace = undefined;
     pinPadProps.disabled = undefined;
+    delete mockRouteObj.params.walletAlreadyCreated;
+    useOnboardingStore.getState().reset();
     mockWalletPhase = 'unlocked';
     mockGetOrCreate.mockResolvedValue('a'.repeat(64));
     mockStorePinRecord.mockResolvedValue(undefined);
@@ -158,9 +168,15 @@ describe('ConfirmPinScreen', () => {
     expect(() => renderer.create(<ConfirmPinScreen />)).not.toThrow();
   });
 
-  it('match path triggers full atomic commit sequence (Keychain → MMKV → Rust → refresh → navigate)', async () => {
+  it('match path commits the wallet and requests the backup modal without revealing the phrase', async () => {
     mockVerifyPin.mockResolvedValue(true);
     mockWalletPhase = 'unlocked';
+    // The request must already be in place when the phase flips to
+    // 'unlocked' (that is when UnlockedNavigator mounts and reads it).
+    let promptAtRefresh: boolean | undefined;
+    mockRefresh.mockImplementation(async () => {
+      promptAtRefresh = useOnboardingStore.getState().promptBackupOnUnlock;
+    });
     await act(async () => {
       renderer.create(<ConfirmPinScreen />);
       await flush();
@@ -178,9 +194,46 @@ describe('ConfirmPinScreen', () => {
     expect(mockSetPhraseBackupPending).toHaveBeenCalledWith(true);
     expect(mockCreateWallet).toHaveBeenCalledWith('a'.repeat(64));
     expect(mockRefresh).toHaveBeenCalledTimes(1);
-    expect(mockNavigate).toHaveBeenCalledWith('ShowPhrase');
+    expect(promptAtRefresh).toBe(true);
+    expect(useOnboardingStore.getState().promptBackupOnUnlock).toBe(true);
+    expect(mockRevealMnemonic).toHaveBeenCalledTimes(0);
+    expect(mockNavigate).not.toHaveBeenCalled();
     expect(mockWipe).not.toHaveBeenCalled();
     expect(mockClearAll).not.toHaveBeenCalled();
+  });
+
+  it('import flow commits the PIN without creating a wallet and never requests the backup modal', async () => {
+    mockVerifyPin.mockResolvedValue(true);
+    mockRouteObj.params.walletAlreadyCreated = true;
+    await act(async () => {
+      renderer.create(<ConfirmPinScreen />);
+      await flush();
+    });
+    await enterFullPin();
+    await act(async () => {
+      await drain();
+    });
+    expect(mockSetPhraseBackupPending).toHaveBeenCalledWith(false);
+    expect(mockCreateWallet).not.toHaveBeenCalled();
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+    expect(useOnboardingStore.getState().promptBackupOnUnlock).toBe(false);
+    expect(mockRevealMnemonic).toHaveBeenCalledTimes(0);
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('a failed wallet creation does not request the backup modal', async () => {
+    mockVerifyPin.mockResolvedValue(true);
+    mockCreateWallet.mockRejectedValue(new Error('rust failed'));
+    await act(async () => {
+      renderer.create(<ConfirmPinScreen />);
+      await flush();
+    });
+    await enterFullPin();
+    await act(async () => {
+      await drain();
+    });
+    expect(mockClearAll).toHaveBeenCalledTimes(1);
+    expect(useOnboardingStore.getState().promptBackupOnUnlock).toBe(false);
   });
 
   it('Step 1 fail (Keychain throw) → reset to CreatePin без wipes', async () => {

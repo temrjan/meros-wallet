@@ -3,8 +3,10 @@
  *
  * Verifies the user can recognize 3 words from the BIP-39 mnemonic
  * revealed in M3.2. Pass clears the in-memory mnemonic + drops the
- * HomeBanner backup-pending flag + resets navigation to the Tabs
- * stack (no back-stack entry to Quiz). Wrong answer shakes the
+ * HomeBanner backup-pending flag and the "reveal spent" flag
+ * (`phraseBackupLost`, set when the words were shown) + resets
+ * navigation to the Tabs stack (no back-stack entry to Quiz). Wrong
+ * answer shakes the
  * questions block, clears selections, and shows а retry Toast.
  *
  * **Invariant:** mounted only when `onboardingStore.state.step ===
@@ -15,13 +17,13 @@
  *
  * **Lock-back enforced** identical to ShowPhrase: `useFocusEffect` +
  * `BackHandler.addEventListener('hardwareBackPress', () => true)`
- * blocks Android back; `OnboardingNavigator` removes UI back chrome
- * via `headerLeft: () => null` + `gestureEnabled: false`.
+ * blocks Android back; `BackupPhraseNavigator` disables the swipe
+ * gesture (`gestureEnabled: false`).
  *
  * **Cross-stack reset** uses `CommonActions.reset` rather than typed
- * `navigation.reset`: `'Tabs'` is not а route in `OnboardingStackParamList`,
- * so dispatching the action through the navigator tree is the
- * type-safe path for jumping out of the onboarding stack entirely.
+ * `navigation.reset`: `'Tabs'` is not а route in
+ * `BackupPhraseStackParamList`, so dispatching the action through the
+ * navigator tree is the type-safe path for closing the backup modal.
  */
 
 import React, {
@@ -48,9 +50,9 @@ import {
   type QuizQuestion,
 } from '../../lib/pickQuizQuestions';
 import { usePinSetupStore } from '../../stores/pinSetupStore';
-import type { OnboardingStackParamList } from '../../navigation/types';
+import type { BackupPhraseStackParamList } from '../../navigation/types';
 
-type Nav = NativeStackNavigationProp<OnboardingStackParamList, 'Quiz'>;
+type Nav = NativeStackNavigationProp<BackupPhraseStackParamList, 'Quiz'>;
 
 interface RadioOptionProps {
   word: string;
@@ -145,7 +147,10 @@ function QuizScreen() {
     submitting.current = true;
     clearMnemonic();
     try {
+      // Pending first: once it is false the lost flag no longer drives any
+      // UI, so a failure between the two writes cannot show a false alarm.
       usePinSetupStore.getState().setPhraseBackupPending(false);
+      usePinSetupStore.getState().setPhraseBackupLost(false);
     } catch {
       // MMKV write failure is extremely rare; banner persists, will be
       // retried on next user action. Wallet itself is intact.

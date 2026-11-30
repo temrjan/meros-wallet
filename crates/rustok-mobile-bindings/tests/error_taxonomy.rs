@@ -196,6 +196,37 @@ async fn analyze_transaction_native_transfer_succeeds() {
     assert_eq!(verdict.findings.len(), 0);
 }
 
+// ─── Blocked keeps the verdict the app shows ───────────────────
+
+#[test]
+fn txguard_block_crosses_with_its_risk_score_and_reason() {
+    use rustok_core::send::SendError;
+    use rustok_core::wallet::WalletServiceError;
+
+    let reason = "BLOCKED — Address 0x0000000000000000000000000000000000000bad is flagged";
+    let blocked = || SendError::Blocked {
+        risk_score: 97,
+        reason: reason.to_owned(),
+    };
+    // Direct, and the way `preview_send` reports it (wrapped by the
+    // wallet service).
+    for mapped in [
+        BindingsError::from(blocked()),
+        BindingsError::from(WalletServiceError::Send(blocked())),
+    ] {
+        match mapped {
+            BindingsError::Blocked {
+                risk_score,
+                reason: got,
+            } => {
+                assert_eq!(risk_score, 97);
+                assert_eq!(got, reason);
+            }
+            other => panic!("expected BindingsError::Blocked, got {other:?}"),
+        }
+    }
+}
+
 // ─── AccountErrorKind mappings (pure `From` conversions) ───────
 
 #[test]

@@ -420,29 +420,55 @@ impl Journal {
         )
     }
 
-    /// List operations on a chain, newest first, capped at `limit`.
+    /// List the operations `from` sent on a chain, newest first, capped at
+    /// `limit`.
     ///
     /// This is the journal side of the history merge (ТЗ §5, круг 1): the
     /// merge with the explorer `txlist` (dedupe by hash, pending→confirmed
     /// handoff) is built on top of this listing in a later PR.
     ///
+    /// Filtered by sender because the journal outlives a wallet replaced by
+    /// an import: the history of the wallet on the device must not show the
+    /// operations of the one it replaced. The address comparison ignores
+    /// hex case.
+    ///
     /// # Errors
     ///
     /// See [`JournalError`].
-    pub fn list_by_chain(&self, chain_id: u64, limit: u32) -> Result<Vec<Operation>, JournalError> {
+    pub fn list_by_chain(
+        &self,
+        chain_id: u64,
+        from: Address,
+        limit: u32,
+    ) -> Result<Vec<Operation>, JournalError> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(
             "SELECT id, dedupe_key, chain_id, from_address, calls_json, path, status,
                     tx_hash, block_number, error, created_at, updated_at
              FROM operations
-             WHERE chain_id = ?1
+             WHERE chain_id = ?1 AND from_address = ?2 COLLATE NOCASE
              ORDER BY created_at DESC, id DESC
-             LIMIT ?2",
+             LIMIT ?3",
         )?;
         let rows = stmt
-            .query_map(params![to_i64(chain_id, "chain_id")?, limit], row_to_raw)?
+            .query_map(
+                params![to_i64(chain_id, "chain_id")?, from.to_string(), limit],
+                row_to_raw,
+            )?
             .collect::<Result<Vec<_>, _>>()?;
         rows.into_iter().map(raw_to_operation).collect()
+    }
+
+    /// Delete every operation, of every sender, and return how many were
+    /// deleted. Used when the wallet is wiped from the device: afterwards no
+    /// wallet is left that any of them could belong to.
+    ///
+    /// # Errors
+    ///
+    /// See [`JournalError`].
+    pub fn delete_all(&self) -> Result<usize, JournalError> {
+        let conn = self.lock()?;
+        Ok(conn.execute("DELETE FROM operations", [])?)
     }
 
     /// Operations in `Broadcast` status (oldest first) — the set a status
@@ -718,7 +744,7 @@ mod tests {
         let second = insert_one(&journal);
 
         assert_eq!(first.id, second.id, "same operation must reuse the id");
-        assert_eq!(journal.list_by_chain(1, 100).unwrap().len(), 1);
+        assert_eq!(journal.list_by_chain(1, from_addr(), 100).unwrap().len(), 1);
     }
 
     #[test]
@@ -733,7 +759,7 @@ mod tests {
         assert_eq!(op.id, replay.id, "broadcast operation must be replayed");
         assert_eq!(replay.status, OperationStatus::Broadcast);
         assert_eq!(replay.tx_hash, Some(hash));
-        assert_eq!(journal.list_by_chain(1, 100).unwrap().len(), 1);
+        assert_eq!(journal.list_by_chain(1, from_addr(), 100).unwrap().len(), 1);
     }
 
     #[test]
@@ -751,7 +777,7 @@ mod tests {
             "replay after confirmed must create a new operation"
         );
         assert_eq!(replay.status, OperationStatus::Draft);
-        assert_eq!(journal.list_by_chain(1, 100).unwrap().len(), 2);
+        assert_eq!(journal.list_by_chain(1, from_addr(), 100).unwrap().len(), 2);
     }
 
     #[test]
@@ -767,7 +793,7 @@ mod tests {
             "replay after failed must create a new operation"
         );
         assert_eq!(replay.status, OperationStatus::Draft);
-        assert_eq!(journal.list_by_chain(1, 100).unwrap().len(), 2);
+        assert_eq!(journal.list_by_chain(1, from_addr(), 100).unwrap().len(), 2);
     }
 
     #[test]
@@ -854,7 +880,7 @@ mod tests {
             "0xoldoperationid000000000000000000000000000000000000000000000000"
         );
         assert_eq!(replay.status, OperationStatus::Draft);
-        assert_eq!(journal.list_by_chain(1, 100).unwrap().len(), 2);
+        assert_eq!(journal.list_by_chain(1, from_addr(), 100).unwrap().len(), 2);
 
         journal
             .save_signed_draft(&replay.id, &[0x02, 0xf8, 0x02])
@@ -886,7 +912,7 @@ mod tests {
             .unwrap();
 
         assert_ne!(first.id, second.id);
-        assert_eq!(journal.list_by_chain(1, 100).unwrap().len(), 2);
+        assert_eq!(journal.list_by_chain(1, from_addr(), 100).unwrap().len(), 2);
     }
 
     #[test]
@@ -1026,12 +1052,72 @@ mod tests {
             )
             .unwrap();
 
-        let sepolia = journal.list_by_chain(11155111, 100).unwrap();
+        let sepolia = journal.list_by_chain(11155111, from_addr(), 100).unwrap();
         assert_eq!(sepolia.len(), 2);
         assert!(sepolia.iter().all(|op| op.chain_id == 11155111));
 
-        let limited = journal.list_by_chain(11155111, 1).unwrap();
+        let limited = journal.list_by_chain(11155111, from_addr(), 1).unwrap();
         assert_eq!(limited.len(), 1);
+    }
+
+    #[test]
+    fn list_by_chain_returns_only_the_given_senders_operations() {
+        let journal = Journal::open_in_memory().unwrap();
+        let other = address!("70997970C51812dc3A010C7d01b50e0d17dc79C8");
+        let mine = insert_one(&journal);
+        let theirs = journal
+            .insert_draft(1, other, &[sample_call()], SubmissionPath::DirectEoa)
+            .unwrap();
+
+        let ids = |from: Address| -> Vec<String> {
+            journal
+                .list_by_chain(1, from, 100)
+                .unwrap()
+                .into_iter()
+                .map(|op| op.id)
+                .collect()
+        };
+        assert_eq!(ids(from_addr()), vec![mine.id]);
+        assert_eq!(ids(other), vec![theirs.id.clone()]);
+
+        // A row whose sender is stored in another hex case still matches.
+        journal
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE operations SET from_address = lower(from_address) WHERE id = ?1",
+                params![theirs.id],
+            )
+            .unwrap();
+        assert_eq!(ids(other), vec![theirs.id]);
+    }
+
+    #[test]
+    fn delete_all_removes_every_senders_operations() {
+        let journal = Journal::open_in_memory().unwrap();
+        let other = address!("70997970C51812dc3A010C7d01b50e0d17dc79C8");
+        let op = insert_one(&journal);
+        journal
+            .mark_broadcast(
+                &op.id,
+                b256!("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"),
+            )
+            .unwrap();
+        journal
+            .insert_draft(8453, other, &[sample_call()], SubmissionPath::DirectEoa)
+            .unwrap();
+
+        assert_eq!(journal.delete_all().unwrap(), 2);
+
+        assert!(
+            journal
+                .list_by_chain(1, from_addr(), 100)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(journal.list_by_chain(8453, other, 100).unwrap().is_empty());
+        assert!(journal.pending_broadcast().unwrap().is_empty());
+        assert!(journal.get(&op.id).unwrap().is_none());
     }
 
     #[test]

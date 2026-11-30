@@ -47,22 +47,10 @@ export function formatTwoLineAddress(address: string | undefined): string {
   return `${address.slice(0, mid)}\n${address.slice(mid)}`;
 }
 
-function selectShowTestnets(state: unknown): boolean {
-  if (
-    typeof state === 'object' &&
-    state !== null &&
-    'showTestnets' in state &&
-    typeof (state as { showTestnets?: unknown }).showTestnets === 'boolean'
-  ) {
-    return (state as { showTestnets: boolean }).showTestnets;
-  }
-  return false;
-}
-
 function ReceiveScreen() {
   const navigation = useNavigation<Nav>();
   const { address } = useWallet();
-  const showTestnets = useNetworkStore(selectShowTestnets);
+  const showTestnets = useNetworkStore((s) => s.showTestnets);
   const [qr, setQr] = useState<QrState>({ status: 'loading' });
 
   const chains = useMemo(() => visibleChains(showTestnets), [showTestnets]);

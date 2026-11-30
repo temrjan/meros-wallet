@@ -12,20 +12,20 @@ import { CHAIN_NAMES } from '../lib/chainExplorer';
 import { useNetworkStore } from '../stores/networkStore';
 
 export function NetworkPicker() {
-  const chainId = useNetworkStore((s) => s.chainId);
-  const setChainId = useNetworkStore((s) => s.setChainId);
+  const executionChainId = useNetworkStore((s) => s.executionChainId);
+  const setExecutionChainId = useNetworkStore((s) => s.setExecutionChainId);
 
   return (
     <View accessibilityLabel="Network picker" className="gap-2">
       {[...CHAIN_NAMES.entries()].map(([id, name]) => {
-        const active = chainId === id;
+        const active = executionChainId === id;
         return (
           <Pressable
             key={id.toString()}
             accessibilityRole="button"
             accessibilityLabel={`Switch to ${name}`}
             accessibilityState={{ disabled: false, selected: active }}
-            onPress={() => setChainId(id)}
+            onPress={() => setExecutionChainId(id)}
             className={`flex-row items-center justify-between px-3 py-2.5 rounded-md border ${
               active
                 ? 'bg-accent-periwinkle border-accent-periwinkle'

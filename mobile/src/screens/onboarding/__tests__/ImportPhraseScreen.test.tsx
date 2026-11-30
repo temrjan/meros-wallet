@@ -15,9 +15,14 @@ import React from 'react';
 import renderer, { act } from 'react-test-renderer';
 
 const mockNavigate = jest.fn();
-jest.mock('@react-navigation/native', () => ({
-  useNavigation: () => ({ navigate: mockNavigate }),
-}));
+jest.mock('@react-navigation/native', () => {
+  const ReactActual = jest.requireActual<typeof React>('react');
+  return {
+    useNavigation: () => ({ navigate: mockNavigate }),
+    // The screen is focused once, when it mounts.
+    useFocusEffect: (cb: () => void) => ReactActual.useEffect(cb, []),
+  };
+});
 
 const mockGetOrCreateUnlockSecret = jest.fn();
 jest.mock('../../../lib/unlockSecret', () => ({
@@ -44,6 +49,8 @@ jest.mock('react-native-rustok-bridge', () => {
   return {
     BindingsError: { Wallet: MockWalletError },
     WalletErrorKind: { InvalidMnemonic: 7 },
+    // The activity store reads the chain list when it loads.
+    supportedChains: () => [],
   };
 });
 
@@ -67,6 +74,8 @@ jest.mock('../../../components', () => ({
 }));
 
 import ImportPhraseScreen from '../ImportPhraseScreen';
+import * as pendingTxCache from '../../../lib/pendingTxCache';
+import { useActivityStore } from '../../../stores/activityStore';
 
 const VALID_MNEMONIC =
   'abandon ability able about above absent absorb abstract absurd abuse access accident';
@@ -211,6 +220,60 @@ describe('ImportPhraseScreen', () => {
     );
     expect(mockNavigate).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['a finished import forgets', true, [], []],
+    ['a failed import keeps', false, ['0xold'], ['0xoldpending']],
+  ] as const)(
+    '%s the cached activity of the wallet it replaces',
+    async (_label, importSucceeds, entries, pending) => {
+      useActivityStore.setState({
+        entries: [
+          {
+            txHash: '0xold',
+            chainId: 1n,
+            chainName: 'Ethereum',
+            from: '0xold-wallet',
+            to: '0xto',
+            valueFormatted: '1 ETH',
+            timestamp: 100n,
+            timeAgo: '1m ago',
+            status: 'confirmed',
+            direction: 'sent',
+          },
+        ],
+      });
+      pendingTxCache.clear();
+      pendingTxCache.add({
+        txHash: '0xoldpending',
+        chainId: 1n,
+        from: '0xold-wallet',
+        to: '0xto',
+        valueWei: '1',
+        broadcastAt: Math.floor(Date.now() / 1000),
+      });
+      if (!importSucceeds) {
+        mockImportWalletFromMnemonic.mockRejectedValue(new Error('disk full'));
+      }
+      let tr!: renderer.ReactTestRenderer;
+      await act(async () => {
+        tr = renderer.create(<ImportPhraseScreen />);
+        await flushAll();
+      });
+      await act(async () => {
+        findInput(tr)?.props.onChangeText?.(VALID_MNEMONIC);
+        await flushAll();
+      });
+      await act(async () => {
+        findSubmit(tr)?.props.onPress?.();
+        await flushAll();
+      });
+      expect(useActivityStore.getState().entries.map((e) => e.txHash)).toEqual(
+        entries,
+      );
+      expect(pendingTxCache.getAll().map((e) => e.txHash)).toEqual(pending);
+    },
+  );
 
   it('generic import error → fallback toast.error', async () => {
     mockImportWalletFromMnemonic.mockRejectedValue(new Error('network down'));

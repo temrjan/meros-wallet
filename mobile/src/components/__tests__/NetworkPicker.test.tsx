@@ -23,7 +23,7 @@ function allText(tree: renderer.ReactTestRenderer): string {
 
 describe('NetworkPicker', () => {
   beforeEach(() => {
-    useNetworkStore.getState().setChainId(1n);
+    useNetworkStore.getState().setExecutionChainId(1n);
   });
 
   it('renders all 6 networks enabled with no Coming soon placeholders', async () => {
@@ -64,7 +64,7 @@ describe('NetworkPicker', () => {
       baseButton.props.onPress();
     });
 
-    expect(useNetworkStore.getState().chainId).toBe(8453n);
+    expect(useNetworkStore.getState().executionChainId).toBe(8453n);
 
     const zksyncButton = tree.root.find(
       (n) =>
@@ -75,6 +75,6 @@ describe('NetworkPicker', () => {
       zksyncButton.props.onPress();
     });
 
-    expect(useNetworkStore.getState().chainId).toBe(324n);
+    expect(useNetworkStore.getState().executionChainId).toBe(324n);
   });
 });
