@@ -2,8 +2,8 @@
  * Landing after a send — on the real navigators.
  *
  * Runs the real NavigationContainer, UnlockedNavigator, TabsNavigator,
- * WalletScreen, SendScreen and ConfirmSendScreen. The other tabs are
- * stubs; the bridge is a mock `WalletHandle`; the wallet and network
+ * WalletScreen, SendScreen and ConfirmSendScreen. The Settings tab is a
+ * stub; the bridge is a mock `WalletHandle`; the wallet and network
  * stores are the real ones.
  *
  * A confirmed send must return to the existing `Tabs` route (the stack is
@@ -20,18 +20,6 @@ import {
 } from '@react-navigation/native';
 import { ActionDto } from 'react-native-rustok-bridge';
 
-jest.mock('../../screens/tabs/ActivityScreen', () => ({
-  __esModule: true,
-  default: function ActivityStub() {
-    return null;
-  },
-}));
-jest.mock('../../screens/tabs/TxGuardScreen', () => ({
-  __esModule: true,
-  default: function TxGuardStub() {
-    return null;
-  },
-}));
 jest.mock('../SettingsStackNavigator', () => ({
   __esModule: true,
   default: function SettingsStub() {

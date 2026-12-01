@@ -36,7 +36,11 @@
  * While any stored entry is pending, the history is re-fetched every 5 s,
  * but only while this screen has focus and `Activity` is open; a tick is
  * skipped while a fetch is still in flight. When the last pending entry
- * settles, the balance is refreshed.
+ * settles, the balance is refreshed — by this screen only, once per
+ * settling; no other screen refreshes the balance for it.
+ *
+ * The screen sits under the floating dock, so its list ends with the dock
+ * clearance (`useDockClearance()`).
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -81,6 +85,7 @@ import {
 } from '../../lib/portfolio';
 import { useActivityStore, useVisibleActivity } from '../../stores/activityStore';
 import { useNetworkStore, type PortfolioFilter } from '../../stores/networkStore';
+import { useDockClearance } from '../../navigation/dockLayout';
 import type { TabsParamList, UnlockedParamList } from '../../navigation/types';
 
 type Nav = CompositeNavigationProp<
@@ -152,6 +157,7 @@ function heroAmount(
 
 function WalletScreen() {
   const insets = useSafeAreaInsets();
+  const dockClearance = useDockClearance();
   const navigation = useNavigation<Nav>();
   const route = useRoute<WalletRoute>();
   const isFocused = useIsFocused();
@@ -423,7 +429,7 @@ function WalletScreen() {
         onRefresh={handleRefresh}
         contentContainerStyle={{
           paddingTop: insets.top + 8,
-          paddingBottom: insets.bottom + 32,
+          paddingBottom: dockClearance,
         }}
       />
       <NetworkFilterSheet

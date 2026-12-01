@@ -3,7 +3,7 @@
  *
  * Thin wrapper around RN core <Switch>. Track / thumb colors come from
  * the effective theme's palette tokens, resolved the same way as
- * `ActionRow`: an explicit user choice wins over the OS scheme.
+ * `usePalette`: an explicit user choice wins over the OS scheme.
  */
 
 import React from 'react';

@@ -86,7 +86,6 @@ jest.mock('react-native-safe-area-context', () => ({
 
 jest.mock('../../../components', () => ({
   Button: (_props: Record<string, unknown>) => null,
-  NetworkPicker: () => null,
   // Rendered as a host element so tests can find it and read its props —
   // the biometric consent switch (finding #11) is asserted through this.
   Switch: (props: Record<string, unknown>) =>

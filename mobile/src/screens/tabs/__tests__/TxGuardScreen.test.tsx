@@ -19,6 +19,14 @@ import { mount as sharedMount } from '../../../testing/mount';
 
 const mockedAnalyzeTransaction = jest.mocked(analyzeTransaction);
 
+// The header's Back button calls `goBack`; the route itself is covered on
+// the real navigator in `navigation/__tests__/tabsDock.test.tsx`. One object
+// for every render, as the real navigator gives.
+const mockNavigation = { goBack: jest.fn() };
+jest.mock('@react-navigation/native', () => ({
+  useNavigation: () => mockNavigation,
+}));
+
 jest.mock('../../../components/Toast', () => ({
   toast: {
     success: jest.fn(),

@@ -2,10 +2,13 @@
  * SettingsScreen — Phase 7.
  *
  * Production settings: Appearance (theme switcher), Security (lock
- * timeout, lock now, biometric opt-in), Network (picker — see
- * `NetworkPicker`), Smart account (EIP-7702 delegation), Privacy
- * (proxy toggle), and About (version, privacy link). DEV-only routes
- * preserved under `{__DEV__}` guards.
+ * timeout, lock now, biometric opt-in), Smart account (EIP-7702
+ * delegation), Privacy (proxy toggle), Advanced (Transaction Inspector)
+ * and About (version, privacy link). DEV-only routes preserved under
+ * `{__DEV__}` guards.
+ *
+ * The page sits under the floating dock, so its scroll list ends with the
+ * dock clearance (`useDockClearance()`).
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
@@ -20,12 +23,15 @@ import * as Keychain from 'react-native-keychain';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Button, NetworkPicker, Switch, ThemeSwitcher } from '../../components';
+import { ChevronRight } from 'lucide-react-native';
+import { Button, Switch, ThemeSwitcher } from '../../components';
 import { SmartAccountSection } from './SmartAccountSection';
+import { usePalette } from '../../hooks/usePalette';
 import { useWalletStore } from '../../stores/walletStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { usePinSetupStore } from '../../stores/pinSetupStore';
 import { getWalletHandle } from '../../lib/walletHandle';
+import { useDockClearance } from '../../navigation/dockLayout';
 import type { SettingsStackParamList } from '../../navigation/types';
 
 const VERSION = require('../../../package.json').version as string;
@@ -41,7 +47,9 @@ type Nav = NativeStackNavigationProp<SettingsStackParamList, 'SettingsMain'>;
 
 function SettingsScreen() {
   const insets = useSafeAreaInsets();
+  const dockClearance = useDockClearance();
   const navigation = useNavigation<Nav>();
+  const p = usePalette();
   const forcePhase = useWalletStore((s) => s._qaForcePhase);
 
   const { lockTimeoutSec, setLockTimeoutSec, proxyEnabled, setProxyEnabled } =
@@ -81,7 +89,7 @@ function SettingsScreen() {
       // eslint-disable-next-line react-native/no-inline-styles -- safe-area insets are dynamic per device.
       contentContainerStyle={{
         paddingTop: insets.top + 16,
-        paddingBottom: insets.bottom + 32,
+        paddingBottom: dockClearance,
         paddingHorizontal: 24,
       }}
     >
@@ -159,11 +167,6 @@ function SettingsScreen() {
         )}
       </Section>
 
-      {/* Network */}
-      <Section title="Network">
-        <NetworkPicker />
-      </Section>
-
       {/* Smart account (EIP-7702 delegation) */}
       <Section title="Smart account">
         <SmartAccountSection />
@@ -182,6 +185,26 @@ function SettingsScreen() {
         <Text className="text-ink-muted text-xs mt-1">
           Route RPC calls through Cloudflare Worker proxy
         </Text>
+      </Section>
+
+      {/* Advanced */}
+      <Section title="Advanced">
+        <TouchableOpacity
+          onPress={() => navigation.navigate('TransactionInspector')}
+          accessibilityLabel="Transaction Inspector"
+          accessibilityRole="button"
+          className="flex-row items-center justify-between py-2"
+        >
+          <View className="flex-1 pr-3">
+            <Text className="text-ink-primary text-base">
+              Transaction Inspector
+            </Text>
+            <Text className="text-ink-muted text-xs mt-1">
+              Check any transaction with TxGuard before you sign it elsewhere.
+            </Text>
+          </View>
+          <ChevronRight color={p.ink.muted} size={16} />
+        </TouchableOpacity>
       </Section>
 
       {/* About */}

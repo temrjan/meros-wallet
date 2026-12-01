@@ -27,7 +27,7 @@ mobile/
     ├── hooks/                 Selector hooks (useWallet, useNetwork, useTheme, useUI)
     ├── lib/                   Bridge singleton, explorers, formatting, PIN + Keychain crypto
     ├── navigation/            AppShell + Onboarding / Locked / Tabs stacks
-    └── screens/               Splash, Onboarding, UnlockPin, Wallet, Activity, TxGuard, Settings
+    └── screens/               Splash, Onboarding, UnlockPin, Wallet, TxGuard, Settings
 ```
 
 ## Run on Android (development)

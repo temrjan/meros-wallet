@@ -10,20 +10,22 @@
 
 import type { NavigatorScreenParams } from '@react-navigation/native';
 
-// Bottom tabs visible to the unlocked user (Wallet / Activity / TxGuard / Settings).
+// Bottom tabs visible to the unlocked user (Wallet / Settings).
 // `Wallet` takes an optional `segment`: a finished send lands on
 // `{ segment: 'activity' }`, which opens that segment and loads the history.
 export type TabsParamList = {
   Wallet: { segment?: 'assets' | 'activity' } | undefined;
-  Activity: undefined;
-  TxGuard: undefined;
   Settings: NavigatorScreenParams<SettingsStackParamList>;
 };
 
-// Stack inside the Settings tab — main settings screen + DEV-only routes.
-// The `__` prefix matches the `_DevHarness` / `_ComponentsScreen` file pattern.
+// Stack inside the Settings tab — main settings screen, the screens it
+// opens, and DEV-only routes. The `__` prefix matches the `_DevHarness` /
+// `_ComponentsScreen` file pattern.
 export type SettingsStackParamList = {
   SettingsMain: undefined;
+  // Manual TxGuard check of a pasted transaction (`TxGuardScreen`), opened
+  // from Settings → Advanced.
+  TransactionInspector: undefined;
   // PR-3: delegation consent (ADR-001 §5.2.7). `chainId` crosses as a
   // decimal string — bigint route params trip React Navigation's
   // serializable-state warning (same reason ConfirmSend takes
