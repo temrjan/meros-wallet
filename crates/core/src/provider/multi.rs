@@ -823,7 +823,7 @@ mod tests {
     /// `UnifiedBalance.total` sums mainnet (`!testnet`) chains only while keeping
     /// testnet entries in `chains` (`testnet: true`) and recording failed chains in `failed_chain_ids`.
     #[tokio::test]
-    async fn r01_unified_balance_excludes_testnets_from_total_and_records_failed_chain_ids() {
+    async fn unified_balance_excludes_testnets_from_total_and_records_failed_chain_ids() {
         let eth_rpc = spawn_mock_balance_rpc(
             "200 OK",
             r#"{"jsonrpc":"2.0","id":1,"result":"0x1bc16d674ec80000"}"#, // 2 ETH

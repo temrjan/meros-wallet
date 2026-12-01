@@ -224,7 +224,7 @@ mod tests {
     /// `supported_chains()` returns all 7 chains with accurate `testnet`
     /// and `supports_eip7702` (`zkSync Era` `324` = `false`, others `true`).
     #[test]
-    fn r01_supported_chains_matches_core_matrix_and_eip7702() {
+    fn supported_chains_matches_core_matrix_and_eip7702() {
         let chains = supported_chains();
         let ids: Vec<u64> = chains.iter().map(|c| c.chain_id).collect();
         assert_eq!(ids, vec![1, 42161, 8453, 10, 324, 11155111, 421614]);

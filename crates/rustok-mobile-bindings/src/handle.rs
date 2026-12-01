@@ -954,7 +954,7 @@ mod tests {
     /// - `set_proxy_enabled(true)` switches explorer queries from direct hosts to
     ///   `{proxy_base}/explorer/{slug}/api` while making `0` explorer HTTP calls for `421614`.
     #[tokio::test]
-    async fn r01_r02_r03_wallet_handle_balance_history_window_and_proxy_switch() {
+    async fn wallet_handle_balance_history_window_and_proxy_switch() {
         let dir = tempfile::tempdir().expect("tempdir");
 
         // Pre-create wallet to obtain its deterministic address for explorer fixtures.
@@ -1200,7 +1200,7 @@ mod tests {
     /// `set_proxy_enabled` without test-only routing branches, proving both RPC and
     /// Blockscout explorer endpoints switch between direct hosts and `rpc.rustokwallet.com`.
     #[tokio::test]
-    async fn r03_wallet_handle_new_wires_production_direct_and_proxy_clients() {
+    async fn wallet_handle_new_wires_production_direct_and_proxy_clients() {
         let dir = tempfile::tempdir().expect("tempdir");
         let handle = WalletHandle::new(dir.path().to_string_lossy().into_owned())
             .expect("WalletHandle::new");

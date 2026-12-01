@@ -453,7 +453,7 @@ mod tests {
     /// 15 entries on chain A and 15 entries on chain B both survive (30 total,
     /// sorted newest-first), while a single chain returning 25 entries is capped at 20.
     #[tokio::test]
-    async fn r02_fetch_history_retains_per_chain_window_without_global_truncation() {
+    async fn fetch_history_retains_per_chain_window_without_global_truncation() {
         let eth_ts: Vec<u64> = (0..15).map(|i| 1_000 + i * 2).collect();
         let base_ts: Vec<u64> = (0..15).map(|i| 1_001 + i * 2).collect();
         let over_limit_ts: Vec<u64> = (1..=25).collect();
@@ -523,7 +523,7 @@ mod tests {
     /// Direct mode hits direct Blockscout URLs, proxy mode hits
     /// `/explorer/{slug}/api?module=account&action=txlist...`, and `421614` makes `0` HTTP requests.
     #[tokio::test]
-    async fn r03_fetch_history_switches_direct_vs_proxy_url_and_skips_421614() {
+    async fn fetch_history_switches_direct_vs_proxy_url_and_skips_421614() {
         let mut direct_routes = HashMap::new();
         direct_routes.insert(
             "/direct/eth/api".into(),
