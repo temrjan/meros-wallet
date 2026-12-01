@@ -16,14 +16,23 @@
  * Android back-press; navigator-level `gestureEnabled: false` removes the
  * swipe gesture. While the words are in memory the user MUST proceed
  * через Quiz. In `reveal_unavailable` hardware back performs the same
- * safe exit as "Keep using this wallet".
+ * safe exit as "Keep using this wallet"; on the PIN step, before anything
+ * is revealed, it leaves like "Not now" unless a PIN check is running.
  *
  * **Mount logic:**
  *   - `step === 'idle'` and `pinSetupStore.phraseBackupLost` → go straight
  *     to reveal_unavailable without calling Rust (the reveal is known to be
  *     spent).
- *   - `step === 'idle'` otherwise → call
- *     `walletHandle.revealMnemonicForOnboarding`. Success persists
+ *   - `step === 'idle'` otherwise → take the unlock secret from the
+ *     biometric record and call `walletHandle.revealMnemonicForOnboarding`.
+ *     When that record cannot give it — its key was invalidated, or there is
+ *     no record — or biometry is turned off, the PIN step comes first
+ *     (`RevealPinPrompt`): a correct PIN opens the PIN record
+ *     (`unlockSecretViaPin`) and the reveal goes on the same way. The reveal
+ *     is never called before a correct PIN; wrong PINs count against the
+ *     unlock screen's limiter; the secret stays a local of the call. Any
+ *     other failure of the biometric read (a cancelled prompt) is handled as
+ *     before. Success persists
  *     `phraseBackupLost = true` (the words are now erased on disk; the quiz
  *     clears it), MnemonicAlreadyRevealed persists the same flag and shows
  *     reveal_unavailable, other errors → fatal toast + modal closed.
@@ -41,7 +50,7 @@
  *   - User-facing hint warns about OEM keyboard clipboard caching.
  */
 
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, BackHandler, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -57,12 +66,23 @@ import {
 } from 'react-native-rustok-bridge';
 import { Button, Spinner, toast } from '../../components';
 import { useOnboarding } from '../../hooks/useOnboarding';
-import { retrieveUnlockSecret, wipeUnlockSecret } from '../../lib/unlockSecret';
+import {
+  isBiometricRecordMissing,
+  isKeyInvalidatedError,
+} from '../../lib/biometricRecordErrors';
+import { verifyPin } from '../../lib/pinHash';
+import {
+  retrieveUnlockSecret,
+  unlockSecretViaPin,
+  wipeUnlockSecret,
+} from '../../lib/unlockSecret';
 import { getWalletHandle } from '../../lib/walletHandle';
 import { forgetWalletActivity } from '../../stores/activityStore';
+import { usePinAttemptsStore } from '../../stores/pinAttemptsStore';
 import { usePinSetupStore } from '../../stores/pinSetupStore';
 import { useWalletStore } from '../../stores/walletStore';
 import type { BackupPhraseStackParamList } from '../../navigation/types';
+import { RevealPinPrompt, type RevealPinResult } from './RevealPinPrompt';
 
 type Nav = NativeStackNavigationProp<BackupPhraseStackParamList, 'ShowPhrase'>;
 
@@ -95,6 +115,10 @@ function ShowPhraseScreen() {
   const refreshWallet = useWalletStore((s) => s.refresh);
   const clipboardTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const revealStarted = useRef(false);
+  /** The biometric record cannot give the secret: the PIN step is on screen. */
+  const [pinNeeded, setPinNeeded] = useState(false);
+  /** A PIN on the PIN step is being checked, or has passed and reveals. */
+  const pinCheckRunning = useRef(false);
 
   // Close the modal back to Tabs. `Tabs` is not a route of this stack, so
   // the reset bubbles up to UnlockedNavigator (same as QuizScreen's pass).
@@ -116,16 +140,20 @@ function ShowPhraseScreen() {
 
   // Lock-back: consume Android hardware back-press while focused. In
   // reveal_unavailable there is nothing to protect, so back takes the same
-  // safe exit as the primary button.
+  // safe exit as the primary button. On the PIN step nothing is revealed
+  // yet, so back leaves too — but not while a PIN check may still reveal.
   const step = state.step;
   useFocusEffect(
     useCallback(() => {
       const sub = BackHandler.addEventListener('hardwareBackPress', () => {
         if (step === 'reveal_unavailable') keepUsingWallet();
+        else if (step === 'idle' && pinNeeded && !pinCheckRunning.current) {
+          returnToWallet();
+        }
         return true;
       });
       return () => sub.remove();
-    }, [step, keepUsingWallet]),
+    }, [step, pinNeeded, keepUsingWallet, returnToWallet]),
   );
 
   // Cleanup clipboard timer on unmount — prevents Clipboard.setString('')
@@ -137,6 +165,33 @@ function ShowPhraseScreen() {
       }
     };
   }, []);
+
+  const failReveal = useCallback(() => {
+    toast.error('Could not reveal recovery phrase. Returning to home.');
+    returnToWallet();
+  }, [returnToWallet]);
+
+  // The one-shot reveal, whichever record gave the secret.
+  const revealWith = useCallback(
+    async (address: string, secret: string): Promise<void> => {
+      try {
+        const mnemonic = await getWalletHandle().revealMnemonicForOnboarding(
+          address,
+          secret,
+        );
+        setMnemonicRevealed(address, mnemonic);
+        markPhraseBackupLost();
+      } catch (err: unknown) {
+        if (isMnemonicAlreadyRevealed(err)) {
+          markPhraseBackupLost();
+          setRevealUnavailable(address);
+          return;
+        }
+        failReveal();
+      }
+    },
+    [setMnemonicRevealed, setRevealUnavailable, failReveal],
+  );
 
   // Trigger reveal on idle mount. `revealStarted` ref makes the call
   // idempotent — single reveal per component lifetime, regardless of
@@ -150,32 +205,62 @@ function ShowPhraseScreen() {
       setRevealUnavailable(walletAddress);
       return;
     }
+    if (usePinSetupStore.getState().biometricOptIn === false) {
+      setPinNeeded(true);
+      return;
+    }
     (async () => {
+      let secret: string;
       try {
-        const secret = await retrieveUnlockSecret();
-        const mnemonic = await getWalletHandle().revealMnemonicForOnboarding(
-          walletAddress,
-          secret,
-        );
-        setMnemonicRevealed(walletAddress, mnemonic);
-        markPhraseBackupLost();
+        secret = await retrieveUnlockSecret();
       } catch (err: unknown) {
-        if (isMnemonicAlreadyRevealed(err)) {
-          markPhraseBackupLost();
-          setRevealUnavailable(walletAddress);
+        if (isKeyInvalidatedError(err) || isBiometricRecordMissing(err)) {
+          setPinNeeded(true);
           return;
         }
-        toast.error('Could not reveal recovery phrase. Returning to home.');
-        returnToWallet();
+        failReveal();
+        return;
       }
+      await revealWith(walletAddress, secret);
     })().catch(() => {});
-  }, [
-    state.step,
-    walletAddress,
-    setMnemonicRevealed,
-    setRevealUnavailable,
-    returnToWallet,
-  ]);
+  }, [state.step, walletAddress, setRevealUnavailable, revealWith, failReveal]);
+
+  // The PIN step's check. The reveal runs only past a matching PIN and a
+  // secret the PIN record gave; a wrong PIN counts against the same limiter
+  // as the unlock screen and reveals nothing.
+  const revealWithPin = useCallback(
+    async (pin: string): Promise<RevealPinResult> => {
+      const pinHash = usePinSetupStore.getState().pinHash;
+      if (pinHash === null || walletAddress === undefined) {
+        failReveal();
+        return 'done';
+      }
+      pinCheckRunning.current = true;
+      let match: boolean;
+      try {
+        match = await verifyPin(pinHash, pin);
+      } catch (err: unknown) {
+        pinCheckRunning.current = false;
+        throw err;
+      }
+      if (!match) {
+        usePinAttemptsStore.getState().recordFailedAttempt();
+        pinCheckRunning.current = false;
+        return 'wrong';
+      }
+      usePinAttemptsStore.getState().resetAttempts();
+      let secret: string;
+      try {
+        secret = await unlockSecretViaPin(pin);
+      } catch {
+        failReveal();
+        return 'done';
+      }
+      await revealWith(walletAddress, secret);
+      return 'done';
+    },
+    [walletAddress, revealWith, failReveal],
+  );
 
   function handleCopy(): void {
     if (state.step !== 'mnemonic_revealed') return;
@@ -296,6 +381,10 @@ function ShowPhraseScreen() {
         </View>
       </ScrollView>
     );
+  }
+
+  if (state.step !== 'mnemonic_revealed' && pinNeeded) {
+    return <RevealPinPrompt onSubmit={revealWithPin} onCancel={returnToWallet} />;
   }
 
   if (state.step !== 'mnemonic_revealed') {

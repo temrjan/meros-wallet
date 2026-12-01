@@ -1,6 +1,7 @@
 /**
  * UnlockPinScreen — the question "use biometry again?" after a correct PIN
- * when the biometric record turned out invalidated, and the recovery banner
+ * when the biometric record turned out invalidated or missing, the auto-lock
+ * that covers the wallet while the question is open, and the recovery banner
  * text.
  *
  * What is real here: `unlockSecret.ts` except the PIN path (so reading,
@@ -18,7 +19,7 @@
 
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
-import { BackHandler, Platform } from 'react-native';
+import { AppState, BackHandler, Platform, type AppStateStatus } from 'react-native';
 
 const mockNavigationObj = { navigate: jest.fn(), dispatch: jest.fn() };
 jest.mock('@react-navigation/native', () => ({
@@ -42,8 +43,14 @@ jest.mock('../../../lib/unlockSecret', () => ({
   unlockSecretViaPin: (...args: unknown[]) => mockUnlockSecretViaPin(...args),
 }));
 
-/** The Rust side: whether the wallet is open, and with what it was opened. */
-const mockRust: { openedWith: string | null } = { openedWith: null };
+/**
+ * The Rust side: whether the wallet is open, and with what it was opened;
+ * `lockFails` makes the next locks fail and leave it open.
+ */
+const mockRust: { openedWith: string | null; lockFails: boolean } = {
+  openedWith: null,
+  lockFails: false,
+};
 jest.mock('../../../lib/walletHandle', () => ({
   getWalletHandle: () => ({
     hasWallet: async () => true,
@@ -53,6 +60,7 @@ jest.mock('../../../lib/walletHandle', () => ({
       mockRust.openedWith = secret;
     },
     lockWallet: async () => {
+      if (mockRust.lockFails) throw new Error('lock failed');
       mockRust.openedWith = null;
     },
     getCurrentAddress: async () => '0x1111111111111111111111111111111111111111',
@@ -90,6 +98,7 @@ import * as Keychain from 'react-native-keychain';
 import { PinPad } from '../../../components/PinPad';
 import { usePinAttemptsStore } from '../../../stores/pinAttemptsStore';
 import { usePinSetupStore } from '../../../stores/pinSetupStore';
+import { useSettingsStore } from '../../../stores/settingsStore';
 import { useWalletStore } from '../../../stores/walletStore';
 import UnlockPinScreen from '../UnlockPinScreen';
 
@@ -105,6 +114,8 @@ const keychain = Keychain as unknown as {
 /** The biometric record's service — `SERVICE` in `unlockSecret.ts`. */
 const BIOMETRIC = 'com.rustok.unlock';
 const QUESTION = 'Use Fingerprint to unlock again?';
+/** The question when there is no record at all. */
+const QUESTION_NO_RECORD = 'Use Fingerprint to unlock?';
 const NOT_SET_UP = 'Biometric unlock is not set up. Use your PIN to unlock.';
 
 type Tree = renderer.ReactTestRenderer;
@@ -159,6 +170,11 @@ function questionShown(tree: Tree): boolean {
   return screenText(tree).includes(QUESTION);
 }
 
+/** Either form of the question, whatever the biometry is called. */
+function anyQuestionShown(tree: Tree): boolean {
+  return hasLabel(tree, 'Use PIN only');
+}
+
 function hasLabel(tree: Tree, label: string): boolean {
   return tree.root.findAll((n) => n.props?.accessibilityLabel === label).length > 0;
 }
@@ -184,6 +200,15 @@ async function seedInvalidatedRecord(): Promise<void> {
 }
 
 let backHandlers: Array<() => boolean | null | undefined>;
+/** Back handlers registered and not yet removed. */
+let liveBackHandlers: Set<() => boolean | null | undefined>;
+let appStateListeners: Set<(state: AppStateStatus) => void>;
+
+/** Move the app between foreground and background the way RN reports it. */
+function setAppState(state: AppStateStatus): void {
+  (AppState as { currentState: AppStateStatus }).currentState = state;
+  appStateListeners.forEach((listener) => listener(state));
+}
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -191,13 +216,25 @@ beforeEach(() => {
   // defaults to iOS, where every error is `unknown` and no key is "invalidated".
   jest.replaceProperty(Platform, 'OS', 'android');
   backHandlers = [];
+  liveBackHandlers = new Set();
   jest.spyOn(BackHandler, 'addEventListener').mockImplementation((event, handler) => {
-    if (event === 'hardwareBackPress') backHandlers.push(handler);
-    return { remove: () => undefined };
+    if (event === 'hardwareBackPress') {
+      backHandlers.push(handler);
+      liveBackHandlers.add(handler);
+    }
+    return { remove: () => liveBackHandlers.delete(handler) };
   });
+  appStateListeners = new Set();
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
+    appStateListeners.add(listener);
+    return { remove: () => appStateListeners.delete(listener) };
+  });
+  (AppState as { currentState: AppStateStatus }).currentState = 'active';
+  useSettingsStore.getState().setLockTimeoutSec(30);
   keychain.__resetKeychainMock();
   keychain.__setNextBiometryType(Keychain.BIOMETRY_TYPE.FINGERPRINT);
   mockRust.openedWith = null;
+  mockRust.lockFails = false;
   mockUnlockSecretViaPin.mockImplementation(async (pin: string) => {
     if (pin !== PIN) throw new Error('wrong PIN reached the PIN record');
     return mockWalletSecret;
@@ -408,5 +445,277 @@ describe('recovery banner text', () => {
     expect(text).toContain('Restore your wallet with your 12-word recovery phrase to set up a new PIN.');
     expect(text.join('\n')).not.toMatch(/[Ѐ-ӿ]/);
     expect(useWalletStore.getState().phase).toBe('locked');
+  });
+});
+
+describe('auto-lock while the question is open', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  /** Rust locked again, the question gone without an answer, the pad back. */
+  async function expectLockedWithoutAnswer(tree: Tree): Promise<void> {
+    expect(mockRust.openedWith).toBeNull();
+    expect(questionShown(tree)).toBe(false);
+    expect(tree.root.findAllByType(PinPad)).toHaveLength(1);
+    expect(useWalletStore.getState().phase).toBe('locked');
+    expect(usePinSetupStore.getState().biometricOptIn).toBe(true);
+    expect(await biometricRecord()).toBe(INVALIDATED);
+  }
+
+  it('an unanswered question does not keep the wallet open in Rust for an hour', async () => {
+    await seedInvalidatedRecord();
+    const tree = await mount();
+    await typePin(tree, PIN);
+    expect(questionShown(tree)).toBe(true);
+    expect(mockRust.openedWith).not.toBeNull(); // the design: Rust is open while the question waits
+
+    await act(async () => {
+      jest.advanceTimersByTime(60 * 60 * 1000);
+      await drain();
+    });
+
+    // The same bound auto-lock gives an unlocked wallet (default 30 s): Rust
+    // locked again, no way to open it with one tap.
+    expect(mockRust.openedWith).toBeNull();
+  });
+
+  it('locks at the inactivity timeout, not before; the call ends and the next correct PIN asks again', async () => {
+    await seedInvalidatedRecord();
+    const tree = await mount();
+    await typePin(tree, PIN);
+
+    await act(async () => {
+      jest.advanceTimersByTime(29_000);
+      await drain();
+    });
+    expect(questionShown(tree)).toBe(true);
+    expect(mockRust.openedWith).toBe(mockWalletSecret);
+
+    await act(async () => {
+      jest.advanceTimersByTime(2_000);
+      await drain();
+    });
+    await expectLockedWithoutAnswer(tree);
+
+    // The first unlock call has finished: a new PIN starts a new one, and the
+    // question comes back for it.
+    await typePin(tree, PIN);
+    expect(mockUnlockSecretViaPin).toHaveBeenCalledTimes(2);
+    expect(questionShown(tree)).toBe(true);
+    await press(tree, 'Use PIN only');
+    expect(useWalletStore.getState().phase).toBe('unlocked');
+  });
+
+  it('leaving for the background past the timeout locks on the return', async () => {
+    await seedInvalidatedRecord();
+    const tree = await mount();
+    await typePin(tree, PIN);
+
+    act(() => setAppState('background'));
+    // In the background the inactivity check is off, so only the return can lock.
+    await act(async () => {
+      jest.advanceTimersByTime(31_000);
+      await drain();
+    });
+    expect(mockRust.openedWith).toBe(mockWalletSecret);
+
+    await act(async () => {
+      setAppState('active');
+      await drain();
+    });
+    await expectLockedWithoutAnswer(tree);
+  });
+
+  it('a lock that fails under the question still leaves the wallet closed to the app until a new PIN', async () => {
+    await seedInvalidatedRecord();
+    const tree = await mount();
+    await typePin(tree, PIN);
+    mockRust.lockFails = true;
+
+    await act(async () => {
+      jest.advanceTimersByTime(31_000);
+      await drain();
+    });
+
+    expect(questionShown(tree)).toBe(false);
+    expect(tree.root.findAllByType(PinPad)).toHaveLength(1);
+    expect(useWalletStore.getState().phase).toBe('locked');
+  });
+
+  it('a short trip to the background leaves the question open', async () => {
+    await seedInvalidatedRecord();
+    const tree = await mount();
+    await typePin(tree, PIN);
+
+    act(() => setAppState('background'));
+    await act(async () => {
+      jest.advanceTimersByTime(10_000);
+      await drain();
+    });
+    await act(async () => {
+      setAppState('active');
+      await drain();
+    });
+
+    expect(questionShown(tree)).toBe(true);
+    expect(mockRust.openedWith).toBe(mockWalletSecret);
+  });
+
+  it('"Never" keeps the question open in the foreground and after the background, as it keeps an unlocked wallet', async () => {
+    useSettingsStore.getState().setLockTimeoutSec(0);
+    await seedInvalidatedRecord();
+    const tree = await mount();
+    await typePin(tree, PIN);
+
+    await act(async () => {
+      jest.advanceTimersByTime(60 * 60 * 1000);
+      await drain();
+    });
+    act(() => setAppState('background'));
+    await act(async () => {
+      jest.advanceTimersByTime(60 * 60 * 1000);
+      setAppState('active');
+      await drain();
+    });
+
+    expect(questionShown(tree)).toBe(true);
+    expect(mockRust.openedWith).toBe(mockWalletSecret);
+  });
+});
+
+describe('the question when biometry is on but there is no record', () => {
+  it('no record + correct PIN: the question says biometry is not set up, without "again"', async () => {
+    const tree = await mount();
+    expect(await biometricRecord()).toBe('absent');
+
+    await typePin(tree, PIN);
+
+    const text = screenText(tree);
+    expect(text).toContain(QUESTION_NO_RECORD);
+    expect(text).toContain('Fingerprint unlock is not set up for this wallet.');
+    expect(text.join('\n')).not.toMatch(/again/);
+    expect(text.join('\n')).toMatch(/You can change this later in Settings\./);
+    expect(useWalletStore.getState().phase).toBe('locked');
+    expect(mockRust.openedWith).toBe(mockWalletSecret);
+  });
+
+  it('"Use Fingerprint" writes the record with the secret the PIN opened and opens the wallet', async () => {
+    const tree = await mount();
+    await typePin(tree, PIN);
+
+    await press(tree, 'Use Fingerprint');
+
+    expect(await biometricRecord()).toBe(mockWalletSecret);
+    expect(useWalletStore.getState().phase).toBe('unlocked');
+    expect(usePinSetupStore.getState().biometricOptIn).toBe(true);
+  });
+
+  it('"Use PIN only" turns biometry off and opens the wallet; nothing is written', async () => {
+    const tree = await mount();
+    await typePin(tree, PIN);
+
+    await press(tree, 'Use PIN only');
+
+    expect(usePinSetupStore.getState().biometricOptIn).toBe(false);
+    expect(await biometricRecord()).toBe('absent');
+    expect(useWalletStore.getState().phase).toBe('unlocked');
+  });
+
+  it('a cancelled automatic prompt on an existing record is not "no record": no question', async () => {
+    await Keychain.setGenericPassword('rustok-unlock-user', mockWalletSecret, {
+      service: BIOMETRIC,
+    });
+    keychain.__skipCallsBeforeError(1);
+    keychain.__simulateNextError({ code: 'E_CRYPTO_FAILED', message: 'code: 10, msg: Cancel' });
+    const tree = await mount();
+
+    await typePin(tree, PIN);
+
+    expect(anyQuestionShown(tree)).toBe(false);
+    expect(useWalletStore.getState().phase).toBe('unlocked');
+    expect(await biometricRecord()).toBe(mockWalletSecret);
+  });
+
+  it('another read error is not "no record" either: no question', async () => {
+    keychain.__skipCallsBeforeError(1);
+    keychain.__simulateNextError({ code: 'E_KEYSTORE_ACCESS_ERROR', message: 'keystore unavailable' });
+    const tree = await mount();
+
+    await typePin(tree, PIN);
+
+    expect(anyQuestionShown(tree)).toBe(false);
+    expect(useWalletStore.getState().phase).toBe('unlocked');
+  });
+
+  it('no record + wrong PIN: no question, the wallet stays closed', async () => {
+    const tree = await mount();
+    // The read found no record, and nothing is asked before a PIN.
+    expect(anyQuestionShown(tree)).toBe(false);
+
+    await typePin(tree, WRONG_PIN);
+
+    expect(anyQuestionShown(tree)).toBe(false);
+    expect(mockUnlockSecretViaPin).not.toHaveBeenCalled();
+    expect(mockRust.openedWith).toBeNull();
+    expect(useWalletStore.getState().phase).toBe('locked');
+  });
+
+  it('no record on a device without biometry: no question', async () => {
+    keychain.__setNextBiometryType(null);
+    const tree = await mount();
+
+    await typePin(tree, PIN);
+
+    expect(anyQuestionShown(tree)).toBe(false);
+    expect(useWalletStore.getState().phase).toBe('unlocked');
+    expect(await biometricRecord()).toBe('absent');
+  });
+
+  it('no record with biometry turned off: nothing is read and nothing is asked', async () => {
+    usePinSetupStore.getState().setBiometricOptIn(false);
+    const tree = await mount();
+
+    await typePin(tree, PIN);
+
+    expect(keychain.__getGetCallCounter(BIOMETRIC)).toBe(0);
+    expect(anyQuestionShown(tree)).toBe(false);
+    expect(useWalletStore.getState().phase).toBe('unlocked');
+  });
+});
+
+describe('the question\'s lifetime on the screen', () => {
+  it('unmounting with the question open finishes the unlock call: the store follows the open wallet', async () => {
+    await seedInvalidatedRecord();
+    const tree = await mount();
+    await typePin(tree, PIN);
+    expect(questionShown(tree)).toBe(true);
+    expect(useWalletStore.getState().phase).toBe('locked');
+
+    await act(async () => {
+      tree.unmount();
+      await drain();
+    });
+
+    // Only the end of the call refreshes the store; nothing was answered.
+    expect(useWalletStore.getState().phase).toBe('unlocked');
+    expect(usePinSetupStore.getState().biometricOptIn).toBe(true);
+    expect(await biometricRecord()).toBe(INVALIDATED);
+  });
+
+  it('system Back is taken over only while the question is open', async () => {
+    await seedInvalidatedRecord();
+    const tree = await mount();
+    expect(liveBackHandlers.size).toBe(0);
+
+    await typePin(tree, PIN);
+    expect(questionShown(tree)).toBe(true);
+    expect(liveBackHandlers.size).toBe(1);
+
+    await press(tree, 'Use PIN only');
+    expect(liveBackHandlers.size).toBe(0);
   });
 });

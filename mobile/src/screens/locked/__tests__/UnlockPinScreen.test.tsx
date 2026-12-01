@@ -174,6 +174,7 @@ jest.mock('../../../components/PinDots', () => ({
   PASSCODE_LENGTH: 6,
 }));
 
+import { AppState } from 'react-native';
 import UnlockPinScreen from '../UnlockPinScreen';
 
 import * as Keychain from 'react-native-keychain';
@@ -221,6 +222,11 @@ describe('UnlockPinScreen', () => {
     mockLockWallet.mockResolvedValue(undefined);
     mockRefresh.mockResolvedValue(undefined);
     jest.restoreAllMocks();
+    // The screen's auto-lock subscribes to AppState; resetAllMocks above
+    // dropped the subscription the preset's mock returns.
+    jest
+      .mocked(AppState.addEventListener)
+      .mockImplementation(() => ({ remove: jest.fn() }));
   });
 
   it('renders без throwing', () => {
