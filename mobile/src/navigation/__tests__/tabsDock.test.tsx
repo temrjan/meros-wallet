@@ -161,6 +161,57 @@ describe('tabs, Swap and Transaction Inspector on the real navigators', () => {
     return { tree, ref };
   }
 
+  function segmentTabSelected(tree: Tree, label: string): boolean {
+    const tab = tree.root.findAll(
+      (n) => n.props.accessibilityLabel === label && n.props.accessibilityRole === 'tab',
+    )[0];
+    if (tab === undefined) throw new Error(`no tab: ${label}`);
+    return (tab.props.accessibilityState as { selected: boolean }).selected;
+  }
+
+  it('landing on Activity, then Assets, then round trips through the dock: no second landing', async () => {
+    const { tree, ref } = await mountApp();
+    await act(async () => {
+      ref.navigate('Tabs', { screen: 'Wallet', params: { segment: 'activity' } });
+      await flushAll();
+    });
+    await press(tree, 'Assets tab');
+    const callsBefore = mockHandle.getTransactionHistory.mock.calls.length;
+
+    for (let i = 0; i < 3; i += 1) {
+      await press(tree, 'Settings');
+      await press(tree, 'Wallet');
+    }
+
+    // The landing params are not replayed: the wallet stays on Assets and
+    // asks for no history.
+    expect(segmentTabSelected(tree, 'Activity tab')).toBe(false);
+    expect(mockHandle.getTransactionHistory.mock.calls.length).toBe(callsBefore);
+  });
+
+  it('the dock is hidden on the smart account consent screen and back on Settings', async () => {
+    const { tree, ref } = await mountApp();
+    await press(tree, 'Settings');
+    expect(swapCount(tree)).toBe(1);
+
+    await act(async () => {
+      ref.navigate('Tabs', {
+        screen: 'Settings',
+        params: {
+          screen: 'DelegationConsent',
+          params: { chainId: '11155111', chainName: 'Sepolia' },
+        },
+      });
+      await flushAll();
+    });
+    expect(ref.getCurrentRoute()?.name).toBe('DelegationConsent');
+    expect(swapCount(tree)).toBe(0);
+    expect(dockTabs(tree)).toEqual([]);
+
+    await press(tree, 'Back');
+    expect(swapCount(tree)).toBe(1);
+  });
+
   it('has exactly two tabs, Wallet and Settings, with Wallet selected', async () => {
     const { tree, ref } = await mountApp();
 

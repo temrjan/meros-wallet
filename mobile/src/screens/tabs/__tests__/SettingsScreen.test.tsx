@@ -245,6 +245,10 @@ describe('SettingsScreen', () => {
     });
     expect(mockLockWallet).toHaveBeenCalledTimes(1);
     expect(mockRefresh).toHaveBeenCalledTimes(1);
+    // The wallet is locked first, then the store re-reads the phase.
+    expect(mockLockWallet.mock.invocationCallOrder[0]!).toBeLessThan(
+      mockRefresh.mock.invocationCallOrder[0]!,
+    );
   });
 
   it('renders biometric unlock disclosure', async () => {

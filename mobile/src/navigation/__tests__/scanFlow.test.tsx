@@ -290,6 +290,33 @@ describe('scan from the recipient field of Send', () => {
     );
   });
 
+  it('scan A, edit the recipient to B, scan A again: the recipient is A again', async () => {
+    const { tree, ref } = await mountApp();
+    await openSendThenScan(tree, ref);
+    await cameraReads(`ethereum:${ADDR_1}`);
+    expect(fieldValue(tree, 'Recipient address')).toBe(ADDR_1);
+
+    await typeInto(tree, 'Recipient address', ADDR_2);
+    expect(fieldValue(tree, 'Recipient address')).toBe(ADDR_2);
+
+    await press(tree, 'Scan recipient QR code');
+    await cameraReads(`ethereum:${ADDR_1}`);
+
+    expect(routeNames(ref)).toEqual(['Tabs', 'Send']);
+    expect(fieldValue(tree, 'Recipient address')).toBe(ADDR_1);
+  });
+
+  it('a code naming the selected chain shows no notice', async () => {
+    const { tree, ref } = await mountApp();
+    await openSendThenScan(tree, ref);
+
+    await cameraReads(`ethereum:${ADDR_1}@1`);
+
+    expect(fieldValue(tree, 'Recipient address')).toBe(ADDR_1);
+    expect(useNetworkStore.getState().executionChainId).toBe(1n);
+    expect(screenText(tree).some((t) => t.startsWith('QR specifies'))).toBe(false);
+  });
+
   it('an unknown chain id longer than 16 digits is cut with "…" in the notice', async () => {
     const { tree, ref } = await mountApp();
     await openSendThenScan(tree, ref);
