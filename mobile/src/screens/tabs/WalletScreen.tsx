@@ -5,24 +5,46 @@
  * `AccountPill` + `NetworkFilterPill` capsules (the latter opens
  * `NetworkFilterSheet`), `HeroBalance` (amount, partial-refresh retry,
  * mainnet distribution bar and legend filter buttons) and the
- * `[Send] [Receive]` row. Its items are the `Assets` list built by
- * `assetSections()`: funded chains, "Couldn't refresh" rows, zero chains
- * (under "Zero balances (N)" or flat) and the hatched testnet section.
+ * `[Send] [Receive]` row, and ends with the `Assets | Activity` tabs. The
+ * list items follow the open segment:
+ * - `Assets` (default): the list built by `assetSections()` — funded
+ *   chains, "Couldn't refresh" rows, zero chains (under "Zero balances (N)"
+ *   or flat) and the hatched testnet section;
+ * - `Activity`: up to six history entries grouped Today / Yesterday /
+ *   Earlier, filtered by `portfolioFilter` and `showTestnets` when read.
  *
  * `portfolioFilter` narrows the list and the hero amount to one chain; it
  * never changes the chain a send goes out on. Tapping a healthy asset row
  * does: it sets `executionChainId` and opens `Send` on that chain.
  *
- * Pull-to-refresh calls `walletStore.refresh()` only, which keeps the
- * shown balance while it reloads. This screen never reads transaction
- * history: neither opening it nor refreshing it calls the explorer.
+ * History is loaded lazily. `activityStore.fetch()` runs only when the
+ * user switches to `Activity`, on pull-to-refresh while `Activity` is open
+ * (together with `walletStore.refresh()`), and when a finished send lands
+ * here with `{ segment: 'activity' }`. On `Assets`, opening the screen and
+ * pull-to-refresh call `walletStore.refresh()` only, so the explorer is
+ * never queried. The landing parameter is cleared once read, so the next
+ * send with the same value opens the segment and loads the history again
+ * (the tab stays mounted between sends).
+ *
+ * While any stored entry is pending, the history is re-fetched every 5 s,
+ * but only while this screen has focus and `Activity` is open; a tick is
+ * skipped while a fetch is still in flight. When the last pending entry
+ * settles, the balance is refreshed.
  */
 
-import React, { useCallback, useMemo, useState } from 'react';
-import { FlatList, Pressable, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FlatList, Linking, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import {
+  useIsFocused,
+  useNavigation,
+  useRoute,
+  type CompositeNavigationProp,
+  type RouteProp,
+} from '@react-navigation/native';
+import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import type { TransactionHistoryEntry } from 'react-native-rustok-bridge';
 import { ChevronDown, ChevronRight } from 'lucide-react-native';
 import {
   AccountPill,
@@ -32,10 +54,15 @@ import {
   HomeBanner,
   NetworkFilterPill,
   NetworkFilterSheet,
+  Spinner,
+  toast,
 } from '../../components';
+import { TransactionRow } from '../../components/TransactionRow';
 import { usePalette } from '../../hooks/usePalette';
 import { useWallet } from '../../hooks/useWallet';
+import { txUrl } from '../../lib/chainExplorer';
 import { getChainByKey, visibleChains, type ChainKey } from '../../lib/chains';
+import { ACTIVITY_PREVIEW_LIMIT, groupByDay } from '../../lib/dayGroups';
 import {
   assetSections,
   distribution,
@@ -43,15 +70,32 @@ import {
   type AssetRow as AssetRowModel,
   type AssetSections,
 } from '../../lib/portfolio';
+import {
+  useActivityStore,
+  useVisibleActivity,
+  type ActivityPhase,
+} from '../../stores/activityStore';
 import { useNetworkStore, type PortfolioFilter } from '../../stores/networkStore';
-import type { UnlockedParamList } from '../../navigation/types';
+import type { TabsParamList, UnlockedParamList } from '../../navigation/types';
 
-type Nav = NativeStackNavigationProp<UnlockedParamList>;
+type Nav = CompositeNavigationProp<
+  BottomTabNavigationProp<TabsParamList, 'Wallet'>,
+  NativeStackNavigationProp<UnlockedParamList>
+>;
+type WalletRoute = RouteProp<TabsParamList, 'Wallet'>;
+type Segment = 'assets' | 'activity';
+
+const PENDING_POLL_INTERVAL_MS = 5_000;
 
 type ListItem =
   | { kind: 'asset'; key: string; row: AssetRowModel; hatched: boolean }
   | { kind: 'zero_toggle'; key: string; count: number; open: boolean }
-  | { kind: 'testnet_header'; key: string };
+  | { kind: 'testnet_header'; key: string }
+  | { kind: 'day'; key: string; label: string }
+  | { kind: 'tx'; key: string; entry: TransactionHistoryEntry }
+  | { kind: 'activity_loading'; key: string }
+  | { kind: 'activity_empty'; key: string }
+  | { kind: 'activity_error'; key: string; message: string };
 
 function assetItem(row: AssetRowModel, hatched: boolean): ListItem {
   return { kind: 'asset', key: row.chain.key, row, hatched };
@@ -83,6 +127,54 @@ function listItems(sections: AssetSections, zeroOpen: boolean): ListItem[] {
   return items;
 }
 
+/**
+ * The `Activity` segment: the load state, then up to
+ * `ACTIVITY_PREVIEW_LIMIT` visible entries under their day headers.
+ */
+function activityItems(
+  phase: ActivityPhase,
+  error: string | undefined,
+  visible: readonly TransactionHistoryEntry[],
+  now: Date,
+): ListItem[] {
+  const items: ListItem[] = [];
+  if (phase === 'error') {
+    items.push({
+      kind: 'activity_error',
+      key: 'activity-error',
+      message: error ?? 'Could not load transactions',
+    });
+  }
+  if (visible.length === 0) {
+    if (phase === 'idle' || phase === 'loading') {
+      items.push({ kind: 'activity_loading', key: 'activity-loading' });
+    } else if (phase === 'loaded') {
+      items.push({ kind: 'activity_empty', key: 'activity-empty' });
+    }
+    return items;
+  }
+  for (const group of groupByDay(visible, now, ACTIVITY_PREVIEW_LIMIT)) {
+    items.push({ kind: 'day', key: `day-${group.label}`, label: group.label });
+    for (const entry of group.entries) {
+      items.push({
+        kind: 'tx',
+        key: `${entry.chainId.toString()}:${entry.txHash}`,
+        entry,
+      });
+    }
+  }
+  return items;
+}
+
+function openInExplorer(entry: TransactionHistoryEntry): void {
+  const url = txUrl(entry.chainId, entry.txHash);
+  if (url === null) {
+    toast.error('No explorer available for this chain');
+    return;
+  }
+  Linking.openURL(url).catch(() => toast.error('Could not open explorer'));
+}
+
 /** The hero amount: the mainnet total, or the filtered chain's balance. */
 function heroAmount(
   sections: AssetSections | undefined,
@@ -109,6 +201,8 @@ function heroAmount(
 function WalletScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<Nav>();
+  const route = useRoute<WalletRoute>();
+  const isFocused = useIsFocused();
   const p = usePalette();
   const { address, balance, error, refresh } = useWallet();
   const portfolioFilter = useNetworkStore((s) => s.portfolioFilter);
@@ -120,6 +214,15 @@ function WalletScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [zeroOpen, setZeroOpen] = useState(false);
+  const [segment, setSegment] = useState<Segment>('assets');
+
+  const activityPhase = useActivityStore((s) => s.phase);
+  const activityError = useActivityStore((s) => s.error);
+  const fetchActivity = useActivityStore((s) => s.fetch);
+  const hasPending = useActivityStore((s) =>
+    s.entries.some((e) => e.status === 'pending'),
+  );
+  const visibleActivity = useVisibleActivity();
 
   const sections = useMemo(
     () =>
@@ -132,10 +235,60 @@ function WalletScreen() {
     () => (balance === undefined ? [] : distribution(balance, portfolioFilter)),
     [balance, portfolioFilter],
   );
-  const items = useMemo(
+  const assetsItems = useMemo(
     () => (sections === undefined ? [] : listItems(sections, zeroOpen)),
     [sections, zeroOpen],
   );
+  const historyItems = useMemo(
+    () =>
+      activityItems(activityPhase, activityError, visibleActivity, new Date()),
+    [activityPhase, activityError, visibleActivity],
+  );
+  const items = segment === 'assets' ? assetsItems : historyItems;
+
+  const loadActivity = useCallback(() => {
+    fetchActivity().catch(() => undefined);
+  }, [fetchActivity]);
+
+  const showSegment = useCallback(
+    (next: Segment) => {
+      if (next === segment) return;
+      setSegment(next);
+      if (next === 'activity') loadActivity();
+    },
+    [segment, loadActivity],
+  );
+
+  // A finished send lands here with `{ segment: 'activity' }`. The value is
+  // cleared at once, so the next send sets it again and is seen again.
+  const landingSegment = route.params?.segment;
+  useEffect(() => {
+    if (landingSegment === undefined) return;
+    navigation.setParams({ segment: undefined });
+    setSegment(landingSegment);
+    if (landingSegment === 'activity') loadActivity();
+  }, [landingSegment, navigation, loadActivity]);
+
+  // Pending poll: only with focus, only on `Activity`, never over a fetch
+  // still in flight.
+  const pollPending = hasPending && isFocused && segment === 'activity';
+  useEffect(() => {
+    if (!pollPending) return undefined;
+    const timer = setInterval(() => {
+      if (useActivityStore.getState().inFlight !== undefined) return;
+      loadActivity();
+    }, PENDING_POLL_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [pollPending, loadActivity]);
+
+  // The last pending entry settled: its amount has left or reached a chain.
+  const hadPending = useRef(hasPending);
+  useEffect(() => {
+    if (hadPending.current && !hasPending) {
+      refresh().catch(() => undefined);
+    }
+    hadPending.current = hasPending;
+  }, [hasPending, refresh]);
 
   const filteredChain =
     portfolioFilter === 'all' ? undefined : getChainByKey(portfolioFilter);
@@ -149,11 +302,15 @@ function WalletScreen() {
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await refresh();
+      if (segment === 'activity') {
+        await Promise.all([refresh(), fetchActivity()]);
+      } else {
+        await refresh();
+      }
     } finally {
       setRefreshing(false);
     }
-  }, [refresh]);
+  }, [refresh, fetchActivity, segment]);
 
   const handleRetry = useCallback(() => {
     refresh().catch(() => undefined);
@@ -222,9 +379,54 @@ function WalletScreen() {
               </Text>
             </View>
           );
+        case 'day':
+          return (
+            <View className="px-5 pb-1 pt-3.5">
+              <Text className="font-mono text-[10.5px] font-semibold uppercase tracking-widest text-ink-3">
+                {item.label}
+              </Text>
+            </View>
+          );
+        case 'tx':
+          return (
+            <TransactionRow entry={item.entry} onPress={() => openInExplorer(item.entry)} />
+          );
+        case 'activity_loading':
+          return (
+            <View accessibilityLabel="Activity loading" className="items-center py-8">
+              <Spinner size="md" />
+            </View>
+          );
+        case 'activity_empty':
+          return (
+            <View accessibilityLabel="Activity empty" className="items-center px-7 py-8">
+              <Text className="mb-1.5 font-serif text-[22px] text-ink-primary">
+                Nothing here yet
+              </Text>
+              <Text className="text-center text-sm text-ink-2">
+                No transactions on this network.
+              </Text>
+            </View>
+          );
+        case 'activity_error':
+          return (
+            <View accessibilityLabel="Activity error" className="items-center px-6 py-6">
+              <Text className="mb-3 text-center text-sm text-ink-primary">
+                {item.message}
+              </Text>
+              <Button
+                onPress={loadActivity}
+                variant="secondary"
+                size="sm"
+                accessibilityLabel="Retry loading transactions"
+              >
+                Retry
+              </Button>
+            </View>
+          );
       }
     },
-    [openSend, p],
+    [openSend, loadActivity, p],
   );
 
   const header = (
@@ -260,7 +462,31 @@ function WalletScreen() {
           </Button>
         </View>
       </View>
-      <View className="mt-3 border-b border-line" />
+      <View className="mt-4 flex-row border-b border-line px-5">
+        {(['assets', 'activity'] as const).map((value) => {
+          const active = segment === value;
+          return (
+            <Pressable
+              key={value}
+              accessibilityRole="tab"
+              accessibilityLabel={value === 'assets' ? 'Assets tab' : 'Activity tab'}
+              accessibilityState={{ selected: active }}
+              onPress={() => showSegment(value)}
+              className={`-mb-px mr-[22px] border-b-2 pb-2.5 ${
+                active ? 'border-ink' : 'border-transparent'
+              }`}
+            >
+              <Text
+                className={`font-serif-medium text-xl ${
+                  active ? 'text-ink-primary' : 'text-ink-3'
+                }`}
+              >
+                {value === 'assets' ? 'Assets' : 'Activity'}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
     </View>
   );
 

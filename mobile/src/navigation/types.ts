@@ -11,8 +11,10 @@
 import type { NavigatorScreenParams } from '@react-navigation/native';
 
 // Bottom tabs visible to the unlocked user (Wallet / Activity / TxGuard / Settings).
+// `Wallet` takes an optional `segment`: a finished send lands on
+// `{ segment: 'activity' }`, which opens that segment and loads the history.
 export type TabsParamList = {
-  Wallet: undefined;
+  Wallet: { segment?: 'assets' | 'activity' } | undefined;
   Activity: undefined;
   TxGuard: undefined;
   Settings: NavigatorScreenParams<SettingsStackParamList>;

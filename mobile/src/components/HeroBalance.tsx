@@ -4,7 +4,9 @@
  * - Kicker: "Total · mainnets only", or the filtered chain's name.
  * - The amount, left-aligned in `62px` `Noto Serif` with tabular figures;
  *   `—` when the filtered chain's balance is unknown.
- * - A retry line when some of the shown chains failed to refresh.
+ * - A retry line when some of the shown chains failed to refresh, and a
+ *   mark when the last refresh failed as a whole: the amount above it is
+ *   then the previous one, kept on screen.
  * - The mainnet distribution bar and its legend buttons, from
  *   `distribution()`; both are left out when the mainnet total is `0`.
  *
@@ -27,7 +29,10 @@ import { typography } from '../theme/tokens';
 interface HeroBalanceProps {
   /** `true` once the first balance has arrived. */
   loaded: boolean;
-  /** Shown instead of a spinner while nothing has loaded. */
+  /**
+   * The last refresh error. Before the first balance it replaces the
+   * spinner; after it, it is a mark next to the kept amount.
+   */
   error: string | undefined;
   /** The kicker line above the amount. */
   label: string;
@@ -111,6 +116,20 @@ export function HeroBalance({
         </Text>
         <Text className="ml-2 font-mono text-[15px] font-semibold text-ink-2">ETH</Text>
       </View>
+
+      {error !== undefined && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Balance refresh failed, retry"
+          onPress={onRetry}
+          className="mt-2 flex-row items-center self-start"
+        >
+          <Text className="mr-1.5 text-xs font-semibold text-semantic-danger">
+            Couldn’t refresh — showing the last balance
+          </Text>
+          <RefreshCw color={p.semantic.danger} size={14} />
+        </Pressable>
+      )}
 
       {failedChains.length > 0 && (
         <Pressable

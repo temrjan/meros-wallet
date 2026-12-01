@@ -421,7 +421,7 @@ describe('ConfirmSendScreen', () => {
     },
   );
 
-  it('executes the operation and navigates to Activity on Confirm tap', async () => {
+  it('executes the operation and lands on the wallet Activity segment on Confirm tap', async () => {
     const { executeOperation, getOperationStatus } = mountWithBridge({});
     const tree = await mount();
     await act(async () => {
@@ -438,7 +438,10 @@ describe('ConfirmSendScreen', () => {
       },
     ]);
     expect(getOperationStatus).toHaveBeenCalledWith('0xoperationid');
-    expect(mockNavigate).toHaveBeenCalledWith('Tabs', { screen: 'Activity' });
+    expect(mockNavigate).toHaveBeenCalledWith('Tabs', {
+      screen: 'Wallet',
+      params: { segment: 'activity' },
+    });
   });
 
   it('a preview built for another chain than the route chain cannot be signed', async () => {
@@ -471,7 +474,7 @@ describe('ConfirmSendScreen', () => {
   it.each([
     ['Allow', ActionDto.Allow, 'Confirm send'],
     ['Warn', ActionDto.Warn, 'Send anyway'],
-  ])('verdict %s executes on the route chain and lands on Activity', async (_name, action, cta) => {
+  ])('verdict %s executes on the route chain and lands on the wallet Activity segment', async (_name, action, cta) => {
     mockRouteParams = { ...DEFAULT_ROUTE_PARAMS, chainId: '8453' };
     const { setChainId, executeOperation } = mountWithBridge({
       previewSend: jest.fn().mockResolvedValue(previewWith(action, 20, 8453n, 'Base')),
@@ -489,7 +492,10 @@ describe('ConfirmSendScreen', () => {
         data: '0x',
       },
     ]);
-    expect(mockNavigate).toHaveBeenCalledWith('Tabs', { screen: 'Activity' });
+    expect(mockNavigate).toHaveBeenCalledWith('Tabs', {
+      screen: 'Wallet',
+      params: { segment: 'activity' },
+    });
   });
 
   it('a failed status observed by polling never reaches the success path', async () => {
@@ -535,7 +541,7 @@ describe('ConfirmSendScreen', () => {
     expect(findByA11y(tree, 'Confirm send').props.disabled).toBe(false);
   });
 
-  it('does not auto-open the external explorer on broadcast and navigates to Activity instead', async () => {
+  it('does not auto-open the external explorer on broadcast and lands on the wallet Activity segment instead', async () => {
     mountWithBridge({});
     const openSpy = jest
       .spyOn(Linking, 'openURL')
@@ -545,7 +551,10 @@ describe('ConfirmSendScreen', () => {
       findByA11y(tree, 'Confirm send').props.onPress();
     });
     expect(openSpy).not.toHaveBeenCalled();
-    expect(mockNavigate).toHaveBeenCalledWith('Tabs', { screen: 'Activity' });
+    expect(mockNavigate).toHaveBeenCalledWith('Tabs', {
+      screen: 'Wallet',
+      params: { segment: 'activity' },
+    });
     openSpy.mockRestore();
   });
 
