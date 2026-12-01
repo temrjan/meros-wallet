@@ -101,15 +101,29 @@ function decimalChainId(raw: string | undefined): bigint | undefined {
 }
 
 /**
+ * Digits of an unknown chain id the notice shows before cutting it with "…".
+ * 16 digits hold every chain id wallets accept (the largest safe one,
+ * 4503599627370476, has 16); a code can carry far more, and the notice
+ * must not grow with it.
+ */
+const NOTICE_CHAIN_ID_DIGITS = 16;
+
+/**
  * The notice shown when a scanned code named a chain other than the selected
  * one; `null` when there is nothing to say.
  */
 function qrChainNotice(qrChainId: bigint | undefined, selected: bigint): string | null {
   if (qrChainId === undefined || qrChainId === selected) return null;
   const chain = getChainById(qrChainId);
-  return chain === undefined
-    ? `QR specifies a network Rustok does not support (chain ID ${qrChainId.toString()}); verify selected network before sending`
-    : `QR specifies ${chain.name}; verify selected network before sending`;
+  if (chain !== undefined) {
+    return `QR specifies ${chain.name}; verify selected network before sending`;
+  }
+  const digits = qrChainId.toString();
+  const shown =
+    digits.length > NOTICE_CHAIN_ID_DIGITS
+      ? `${digits.slice(0, NOTICE_CHAIN_ID_DIGITS)}…`
+      : digits;
+  return `QR specifies a network Rustok does not support (chain ID ${shown}); verify selected network before sending`;
 }
 
 /** Ethereum mainnet: the fallback when no visible chain is healthy. */

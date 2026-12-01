@@ -290,6 +290,32 @@ describe('scan from the recipient field of Send', () => {
     );
   });
 
+  it('an unknown chain id longer than 16 digits is cut with "…" in the notice', async () => {
+    const { tree, ref } = await mountApp();
+    await openSendThenScan(tree, ref);
+    // 460 digits: the longest id a code of the maximum accepted length carries.
+    const longId = '9'.repeat(460);
+
+    await cameraReads(`ethereum:${ADDR_1}@${longId}`);
+
+    expect(fieldValue(tree, 'Recipient address')).toBe(ADDR_1);
+    expect(screenText(tree)).toContain(
+      `QR specifies a network Rustok does not support (chain ID ${'9'.repeat(16)}…); verify selected network before sending`,
+    );
+    expect(screenText(tree).some((t) => t.includes('9'.repeat(17)))).toBe(false);
+  });
+
+  it('an unknown chain id of exactly 16 digits is shown whole', async () => {
+    const { tree, ref } = await mountApp();
+    await openSendThenScan(tree, ref);
+
+    await cameraReads(`ethereum:${ADDR_1}@4503599627370476`);
+
+    expect(screenText(tree)).toContain(
+      'QR specifies a network Rustok does not support (chain ID 4503599627370476); verify selected network before sending',
+    );
+  });
+
   it('two codes read in one go: one return, the first address, no second Send', async () => {
     const { tree, ref } = await mountApp();
     const key = await openSendThenScan(tree, ref);
