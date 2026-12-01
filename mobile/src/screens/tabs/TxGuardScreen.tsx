@@ -41,6 +41,22 @@ function verdictHeadline(action: ActionDto): string {
   }
 }
 
+function verdictMeterClass(action: ActionDto): string {
+  switch (action) {
+    case ActionDto.Block:
+      return 'bg-semantic-danger';
+    case ActionDto.Warn:
+      return 'bg-semantic-warn';
+    case ActionDto.Allow:
+      return 'bg-semantic-success';
+  }
+}
+
+/** Filled share of the risk meter: the score clamped to 0–100, as a percentage width. */
+function riskMeterWidth(riskScore: number): `${number}%` {
+  return `${Math.max(0, Math.min(100, riskScore))}%`;
+}
+
 function verdictBannerClasses(action: ActionDto): string {
   switch (action) {
     case ActionDto.Block:
@@ -177,8 +193,20 @@ function TxGuardScreen() {
             <Text className="text-ink-primary text-lg font-semibold mb-1">
               {verdictHeadline(verdict.action)}
             </Text>
-            <Text className="text-ink-muted text-sm mb-2">
-              Risk score: {verdict.riskScore}/100
+            <View
+              accessibilityLabel="Risk meter"
+              className="h-1.5 rounded-full bg-ink-muted/20 overflow-hidden mt-1"
+            >
+              <View
+                className={`h-full rounded-full ${verdictMeterClass(verdict.action)}`}
+                style={{ width: riskMeterWidth(verdict.riskScore) }}
+              />
+            </View>
+            <Text
+              accessibilityLabel="Risk score"
+              className="text-ink-muted text-xs font-mono mt-1 mb-2"
+            >
+              {`Risk ${verdict.riskScore} / 100`}
             </Text>
             <Text className="text-ink-muted text-sm">
               {verdict.description}
