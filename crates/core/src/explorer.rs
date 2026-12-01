@@ -119,7 +119,7 @@ impl ExplorerClient {
         }
     }
 
-    /// Create an explorer client routing requests through the default Cloudflare Worker proxy (`R-03`).
+    /// Create an explorer client routing requests through the default Cloudflare Worker proxy.
     #[must_use]
     pub fn proxy() -> Self {
         Self {
@@ -157,7 +157,7 @@ impl ExplorerClient {
     /// Fetch transaction history for an address across all supported chains.
     ///
     /// Queries chains in parallel, retaining up to `limit` entries **per chain**
-    /// sorted newest-first across all chains (`R-02`). Failed chains are reported
+    /// sorted newest-first across all chains. Failed chains are reported
     /// in `errors` without preventing healthy chains from returning.
     pub async fn fetch_history(
         &self,
@@ -189,7 +189,7 @@ impl ExplorerClient {
         }
 
         // Sort by timestamp descending (most recent first) across all chains;
-        // per-chain cap (`limit`) is already applied inside `fetch_chain_transactions` (`R-02`).
+        // per-chain cap (`limit`) is already applied inside `fetch_chain_transactions`.
         all_txs.sort_by_key(|tx| std::cmp::Reverse(tx.timestamp));
 
         TransactionHistoryDto {
@@ -450,7 +450,7 @@ mod tests {
         (format!("http://{addr}"), recorded)
     }
 
-    /// `R-02`: 15 entries on chain A and 15 entries on chain B both survive (30 total,
+    /// 15 entries on chain A and 15 entries on chain B both survive (30 total,
     /// sorted newest-first), while a single chain returning 25 entries is capped at 20.
     #[tokio::test]
     async fn r02_fetch_history_retains_per_chain_window_without_global_truncation() {
@@ -520,7 +520,7 @@ mod tests {
         assert_eq!(single_history.transactions.last().unwrap().timestamp, 6);
     }
 
-    /// `R-03`: direct mode hits direct Blockscout URLs, proxy mode hits
+    /// Direct mode hits direct Blockscout URLs, proxy mode hits
     /// `/explorer/{slug}/api?module=account&action=txlist...`, and `421614` makes `0` HTTP requests.
     #[tokio::test]
     async fn r03_fetch_history_switches_direct_vs_proxy_url_and_skips_421614() {

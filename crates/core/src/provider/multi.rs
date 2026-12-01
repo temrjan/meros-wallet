@@ -820,7 +820,7 @@ mod tests {
         format!("http://{addr}")
     }
 
-    /// `R-01`: `UnifiedBalance.total` sums mainnet (`!testnet`) chains only while keeping
+    /// `UnifiedBalance.total` sums mainnet (`!testnet`) chains only while keeping
     /// testnet entries in `chains` (`testnet: true`) and recording failed chains in `failed_chain_ids`.
     #[tokio::test]
     async fn r01_unified_balance_excludes_testnets_from_total_and_records_failed_chain_ids() {

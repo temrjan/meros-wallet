@@ -44,7 +44,7 @@ pub use types::{
     TransactionPreview, UnifiedBalance, VerdictDto, WalletInfo,
 };
 
-/// Return static metadata for all chains configured in `rustok-core` (`R-01`).
+/// Return static metadata for all chains configured in `rustok-core`.
 ///
 /// Preserves the canonical `default_chains()` order (`Ethereum` first) and
 /// derives `supports_eip7702` from [`rustok_core::account::delegate::supports_eip7702`].
@@ -221,7 +221,7 @@ mod tests {
         assert!(handle.get_current_address().await.is_none());
     }
 
-    /// `R-01`: `supported_chains()` returns all 7 chains with accurate `testnet`
+    /// `supported_chains()` returns all 7 chains with accurate `testnet`
     /// and `supports_eip7702` (`zkSync Era` `324` = `false`, others `true`).
     #[test]
     fn r01_supported_chains_matches_core_matrix_and_eip7702() {

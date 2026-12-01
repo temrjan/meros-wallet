@@ -81,7 +81,7 @@ impl WalletHandle {
 
     /// Construct a handle with explicit `(direct, proxy)` routing pairs.
     /// Shared by [`Self::new`] and scenario tests so `set_proxy_enabled` and
-    /// `routing_pair` execute a single unconditional code path (`TQ-01`).
+    /// `routing_pair` execute a single unconditional code path.
     fn new_with_routing(
         data_dir: String,
         direct: RoutingPair,
@@ -363,7 +363,7 @@ impl WalletHandle {
         self.provider_arc().primary_chain_id()
     }
 
-    /// Toggle RPC and Blockscout explorer proxy routing (Cloudflare Worker) on or off (`R-03`).
+    /// Toggle RPC and Blockscout explorer proxy routing (Cloudflare Worker) on or off.
     /// Switches the active `(MultiProvider, ExplorerClient)` pair atomically;
     /// in-flight calls continue on their cloned `Arc` instances.
     pub async fn set_proxy_enabled(&self, enabled: bool) {
@@ -803,7 +803,7 @@ impl WalletHandle {
             merged.extend(history::merge_history(&ops, &explorer_txs, chain, LIMIT));
         }
         // Sort newest-first across all chains; each chain is already capped at
-        // `LIMIT` inside `history::merge_history` (`R-02` — no global truncate).
+        // `LIMIT` inside `history::merge_history` (no global truncate).
         merged.sort_by_key(|tx| std::cmp::Reverse(tx.timestamp));
 
         Ok(TransactionHistory {
@@ -946,7 +946,7 @@ mod tests {
         (format!("http://{addr}"), hits)
     }
 
-    /// `R-01`, `R-02`, `R-03` + `Slice 1` user path through `WalletHandle`:
+    /// Balance, history window, and proxy switch user path through `WalletHandle`:
     /// - `get_wallet_balance` sums mainnet (`!testnet`) only, marks `testnet` on `ChainBalance`,
     ///   and records `failed_chain_ids`;
     /// - `get_transaction_history` keeps >20 merged entries across chains (`15 + 15 + 1 = 31`
@@ -1102,7 +1102,7 @@ mod tests {
             .mark_confirmed(&op.id, 300)
             .expect("mark confirmed");
 
-        // 1. R-01: Balance excludes testnets (5 + 1 ETH) from total and records failed Base (8453).
+        // 1. Balance excludes testnets (5 + 1 ETH) from total and records failed Base (8453).
         let balance = handle.get_wallet_balance().await.expect("balance");
         assert_eq!(balance.total_wei, "2000000000000000000");
         assert_eq!(balance.approximate_total_formatted, "~2 ETH");
@@ -1125,7 +1125,7 @@ mod tests {
                 .testnet
         );
 
-        // 2. R-02 & R-03 (proxy_enabled = false): direct explorer queried, 31 merged txs returned.
+        // 2. proxy_enabled = false: direct explorer queried, 31 merged txs returned.
         assert!(!handle.is_proxy_enabled().await);
         let direct_history = handle
             .get_transaction_history()
@@ -1152,7 +1152,7 @@ mod tests {
         assert_eq!(direct_hits.lock().expect("direct lock").len(), 3);
         assert!(proxy_hits.lock().expect("proxy lock").is_empty());
 
-        // 3. R-03 (proxy_enabled = true): explorer switches to `/explorer/{slug}/api`, 421614 skipped.
+        // 3. proxy_enabled = true: explorer switches to `/explorer/{slug}/api`, 421614 skipped.
         handle.set_proxy_enabled(true).await;
         assert!(handle.is_proxy_enabled().await);
         let proxy_history = handle
@@ -1184,7 +1184,7 @@ mod tests {
         // Direct server received zero new requests after enabling proxy.
         assert_eq!(direct_hits.lock().expect("direct lock").len(), 3);
 
-        // 4. R-03 (proxy_enabled = false again): toggling back restores direct explorer routing.
+        // 4. proxy_enabled = false again: toggling back restores direct explorer routing.
         handle.set_proxy_enabled(false).await;
         assert!(!handle.is_proxy_enabled().await);
         let direct_again = handle
@@ -1196,7 +1196,7 @@ mod tests {
         assert_eq!(proxy_hits.lock().expect("proxy lock").len(), 3);
     }
 
-    /// `R-03` (`TQ-01`): exercises the real exported `WalletHandle::new` constructor and
+    /// Exercises the real exported `WalletHandle::new` constructor and
     /// `set_proxy_enabled` without test-only routing branches, proving both RPC and
     /// Blockscout explorer endpoints switch between direct hosts and `rpc.rustokwallet.com`.
     #[tokio::test]
