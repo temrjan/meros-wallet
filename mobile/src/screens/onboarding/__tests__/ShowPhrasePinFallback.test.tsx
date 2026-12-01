@@ -1,7 +1,9 @@
 /**
  * ShowPhraseScreen — the PIN step: when the biometric record cannot give the
- * unlock secret (its key was invalidated, there is no record) or biometry is
- * turned off, a correct PIN opens the PIN record and the phrase is revealed.
+ * unlock secret (the owner refused the system prompt, its key was
+ * invalidated, the record is missing, outside a biometric storage or
+ * malformed) or biometry is turned off, a correct PIN opens the PIN record
+ * and the phrase is revealed.
  *
  * What is real here: `unlockSecret.ts` except the PIN path (so the biometric
  * read runs the production code against the stateful
@@ -123,6 +125,7 @@ const keychain = Keychain as unknown as {
   __invalidateKey(service: string): void;
   __simulateNextError(args: { code?: string; message: string }): void;
   __getGetCallCounter(service: string): number;
+  __setWriteStorage(storage: string): void;
 };
 
 /** The biometric record's service — `SERVICE` in `unlockSecret.ts`. */
@@ -353,14 +356,51 @@ describe('the working biometric path is unchanged', () => {
     expect(wordsShown(tree)).toBe(true);
   });
 
-  it('a cancelled prompt on a healthy record returns home as before, without the PIN step', async () => {
+});
+
+describe('the owner refuses the system prompt on a healthy record', () => {
+  it.each([
+    ['"Use PIN"', 'code: 13, msg: Use PIN'],
+    ['a cancel', 'code: 10, msg: Cancel'],
+    ['a biometric lockout', 'code: 7, msg: Too many attempts. Try again later.'],
+  ])('%s leads to the PIN step, not home; the right PIN reveals', async (_name, message) => {
     await seedRecord();
-    keychain.__simulateNextError({ code: 'E_CRYPTO_FAILED', message: 'code: 10, msg: Cancel' });
+    keychain.__simulateNextError({ code: 'E_CRYPTO_FAILED', message });
     const tree = await mount();
 
-    expect(pinStepShown(tree)).toBe(false);
     expect(mockReveal).not.toHaveBeenCalled();
-    expect(mockDispatch).toHaveBeenCalledWith(RESET_TO_TABS);
+    expect(pinStepShown(tree)).toBe(true);
+    expect(mockDispatch).not.toHaveBeenCalled();
+
+    await typePin(tree, PIN);
+    expect(mockReveal).toHaveBeenCalledWith(mockWalletAddress, mockWalletSecret);
+    expect(wordsShown(tree)).toBe(true);
+  });
+});
+
+describe('a record the no-PIN path must not trust', () => {
+  it('a record with no biometric check reveals nothing by itself: PIN step, then the words', async () => {
+    keychain.__setWriteStorage('KeystoreAESGCM_NoAuth');
+    await seedRecord();
+    const tree = await mount();
+
+    expect(keychain.__getGetCallCounter(BIOMETRIC)).toBe(1);
+    expect(mockReveal).not.toHaveBeenCalled();
+    expect(pinStepShown(tree)).toBe(true);
+
+    await typePin(tree, PIN);
+    expect(mockUnlockSecretViaPin).toHaveBeenCalledWith(PIN);
+    expect(mockReveal).toHaveBeenCalledWith(mockWalletAddress, mockWalletSecret);
+  });
+
+  it('a malformed record: PIN step', async () => {
+    await Keychain.setGenericPassword('rustok-unlock-user', 'NOT-A-SECRET', {
+      service: BIOMETRIC,
+    });
+    const tree = await mount();
+
+    expect(mockReveal).not.toHaveBeenCalled();
+    expect(pinStepShown(tree)).toBe(true);
   });
 });
 

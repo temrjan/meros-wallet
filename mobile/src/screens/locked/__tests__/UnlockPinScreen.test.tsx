@@ -62,6 +62,9 @@ jest.mock('../../../lib/unlockSecret', () => {
   return {
     retrieveUnlockSecret: (...args: unknown[]) =>
       mockRetrieveUnlockSecret(...args),
+    // The screen's own read; one double for both keeps every expectation.
+    retrieveBiometricUnlockSecret: (...args: unknown[]) =>
+      mockRetrieveUnlockSecret(...args),
     unlockSecretViaPin: (...args: unknown[]) =>
       mockUnlockSecretViaPin(...args),
     replaceBiometricSecret: (...args: unknown[]) =>
@@ -217,7 +220,8 @@ describe('UnlockPinScreen', () => {
     mockPinHash = '$argon2id$v=19$m=65536,t=3,p=4$YWJj$ZGVm';
     mockRetrieveUnlockSecret.mockResolvedValue(SECRET_HEX);
     mockUnlockSecretViaPin.mockResolvedValue(SECRET_HEX);
-    mockReplaceBiometricSecret.mockResolvedValue(undefined);
+    // A record written into a biometric storage — the contract's success.
+    mockReplaceBiometricSecret.mockResolvedValue(true);
     mockUnlockWallet.mockResolvedValue(undefined);
     mockLockWallet.mockResolvedValue(undefined);
     mockRefresh.mockResolvedValue(undefined);

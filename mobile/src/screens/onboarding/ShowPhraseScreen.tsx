@@ -24,15 +24,17 @@
  *     to reveal_unavailable without calling Rust (the reveal is known to be
  *     spent).
  *   - `step === 'idle'` otherwise → take the unlock secret from the
- *     biometric record and call `walletHandle.revealMnemonicForOnboarding`.
- *     When that record cannot give it — its key was invalidated, or there is
- *     no record — or biometry is turned off, the PIN step comes first
- *     (`RevealPinPrompt`): a correct PIN opens the PIN record
- *     (`unlockSecretViaPin`) and the reveal goes on the same way. The reveal
- *     is never called before a correct PIN; wrong PINs count against the
- *     unlock screen's limiter; the secret stays a local of the call. Any
- *     other failure of the biometric read (a cancelled prompt) is handled as
- *     before. Success persists
+ *     biometric record (`retrieveBiometricUnlockSecret`, which accepts only a
+ *     record under biometric protection) and call
+ *     `walletHandle.revealMnemonicForOnboarding`. When the read gives no
+ *     secret for any reason — the owner cancelled the system prompt or chose
+ *     its "Use PIN", the key was invalidated, the record is missing,
+ *     unprotected or malformed, biometry is locked out — or biometry is
+ *     turned off, the PIN step comes first (`RevealPinPrompt`): a correct PIN
+ *     opens the PIN record (`unlockSecretViaPin`) and the reveal goes on the
+ *     same way. The reveal is never called before a correct PIN; wrong PINs
+ *     count against the unlock screen's limiter; the secret stays a local of
+ *     the call. Success persists
  *     `phraseBackupLost = true` (the words are now erased on disk; the quiz
  *     clears it), MnemonicAlreadyRevealed persists the same flag and shows
  *     reveal_unavailable, other errors → fatal toast + modal closed.
@@ -66,13 +68,9 @@ import {
 } from 'react-native-rustok-bridge';
 import { Button, Spinner, toast } from '../../components';
 import { useOnboarding } from '../../hooks/useOnboarding';
-import {
-  isBiometricRecordMissing,
-  isKeyInvalidatedError,
-} from '../../lib/biometricRecordErrors';
 import { verifyPin } from '../../lib/pinHash';
 import {
-  retrieveUnlockSecret,
+  retrieveBiometricUnlockSecret,
   unlockSecretViaPin,
   wipeUnlockSecret,
 } from '../../lib/unlockSecret';
@@ -212,18 +210,17 @@ function ShowPhraseScreen() {
     (async () => {
       let secret: string;
       try {
-        secret = await retrieveUnlockSecret();
-      } catch (err: unknown) {
-        if (isKeyInvalidatedError(err) || isBiometricRecordMissing(err)) {
-          setPinNeeded(true);
-          return;
-        }
-        failReveal();
+        secret = await retrieveBiometricUnlockSecret();
+      } catch {
+        // Whatever kept the record from giving the secret, the same correct
+        // PIN that guards the unlock screen can: no failure here strands the
+        // owner without a way to save the phrase.
+        setPinNeeded(true);
         return;
       }
       await revealWith(walletAddress, secret);
     })().catch(() => {});
-  }, [state.step, walletAddress, setRevealUnavailable, revealWith, failReveal]);
+  }, [state.step, walletAddress, setRevealUnavailable, revealWith]);
 
   // The PIN step's check. The reveal runs only past a matching PIN and a
   // secret the PIN record gave; a wrong PIN counts against the same limiter

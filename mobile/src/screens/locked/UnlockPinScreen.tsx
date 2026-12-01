@@ -9,12 +9,13 @@
  *                via the `error` prop — single shake, no outer wrapper) +
  *                clear digits + pinAttemptsStore.recordFailedAttempt() →
  *                if lockout active, PinPad disables + countdown ticks 1s
- *     match    → pinAttemptsStore.resetAttempts() → retrieveUnlockSecret()
- *                (biometric prompt — ONLY here, never on hydrate per
- *                Finding 8) → walletHandle.unlockWallet(secret) →
+ *     match    → pinAttemptsStore.resetAttempts() → unlockSecretViaPin(PIN)
+ *                (the PIN record; no system prompt once it exists) →
+ *                walletHandle.unlockWallet(secret) →
  *                walletStore.refresh() → RootNavigator routes Tabs
  *
- * `KeyPermanentlyInvalidated` recovery (§ 5.6): when retrieveUnlockSecret
+ * `KeyPermanentlyInvalidated` recovery (§ 5.6): when reading the biometric
+ * record
  * throws с kind='crypto_failed' AND nativeMessage contains
  * 'Key permanently invalidated' (Android — typically after adding/removing
  * fingerprints или Face ID), we render а Recovery banner с CTA "Use
@@ -41,11 +42,13 @@
  * is handled. The question is unreachable without the PIN: the only way in is
  * the match branch of `handleVerifyResult`, after `unlockWallet` succeeded.
  *
- * The same question comes when this cycle's read found no biometric record at
- * all while biometry is on (a cancelled system prompt on "Yes", a wallet set
- * up before any fingerprint was enrolled, a failed write at setup). Only its
- * text differs. A cancelled prompt on the automatic read is not "no record":
- * the record is there, and nothing is asked.
+ * The same question comes when this cycle's read found a record that cannot
+ * serve as the biometric factor while biometry is on: none at all (a
+ * cancelled system prompt on "Yes", a failed write at setup), one outside a
+ * biometric-protected storage (a wallet set up before any fingerprint was
+ * enrolled), or one of the wrong shape. Only its text differs. A cancelled
+ * prompt on the automatic read is not such a record: the record is there,
+ * and nothing is asked.
  *
  * While the question is open the wallet is open in Rust but the phase is still
  * `locked`, so the shell's auto-lock does not see it. The screen applies the
@@ -73,9 +76,12 @@
  * Fingerprint" authenticates directly against the device Keystore-bound
  * secret. The app PIN is not required on this path. This is an intentional
  * security model ratified by the Captain — device biometry is treated as a
- * sufficient factor, not as a shortcut after PIN entry. If the device has
- * no enrolled biometry, the CTA is hidden and the PIN path remains the only
- * unlock option.
+ * sufficient factor, not as a shortcut after PIN entry. That holds only for
+ * a record whose key needs biometry: the read here
+ * (`retrieveBiometricUnlockSecret`) refuses any other. If the device has
+ * no enrolled biometry, or this cycle's read found the record invalidated
+ * or unusable, the CTA is hidden and the PIN path remains the only unlock
+ * option.
  *
  * **DEV panel:** `_qaForcePhase` buttons preserved для QA — stripped
  * в M4.4 prod build.
@@ -92,14 +98,14 @@ import { PinPad } from '../../components/PinPad';
 import { PinDots, PASSCODE_LENGTH } from '../../components/PinDots';
 import { useAutoLock } from '../../hooks/useAutoLock';
 import {
-  isBiometricRecordMissing,
+  isBiometricRecordUnusable,
   isKeyInvalidatedError,
 } from '../../lib/biometricRecordErrors';
 import { verifyPin } from '../../lib/pinHash';
 import {
   // Biometric path keeps the legacy record — that record IS the biometric
   // factor, and finding #11 deliberately leaves it untouched.
-  retrieveUnlockSecret,
+  retrieveBiometricUnlockSecret,
   replaceBiometricSecret,
   unlockSecretViaPin,
 } from '../../lib/unlockSecret';
@@ -136,8 +142,8 @@ const SHAKE_DURATION_MS = 300;
 /** How the owner left the "use biometry again?" question. */
 type ReenrolAnswer = 'yes' | 'no' | 'dismissed';
 
-/** Why the question is asked: the record's key died, or there is no record. */
-type ReenrolReason = 'invalidated' | 'missing';
+/** Why the question is asked: the record's key died, or the record cannot serve. */
+type ReenrolReason = 'invalidated' | 'unusable';
 
 /** Same text ConfirmPin shows when writing the biometric record fails. */
 const BIOMETRIC_NOT_SET_UP = 'Biometric unlock is not set up. Use your PIN to unlock.';
@@ -154,6 +160,8 @@ function UnlockPinScreen() {
   const [showError, setShowError] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
   const [keyInvalidated, setKeyInvalidated] = useState(false);
+  /** This cycle's read found the record unusable — the button would be dead. */
+  const [recordUnusable, setRecordUnusable] = useState(false);
   /**
    * The invalidation came from the PIN path itself: no PIN record yet, and the
    * old biometric record it falls back to is dead. The PIN cannot open the
@@ -179,11 +187,11 @@ function UnlockPinScreen() {
    */
   const biometricRecordInvalidated = useRef(false);
   /**
-   * Set when reading the biometric record in this lock cycle found no record
-   * at all — not a cancelled prompt, not another error. The other trigger of
-   * the question.
+   * Set when reading the biometric record in this lock cycle found it
+   * unusable — missing, not under biometric protection, or malformed; not a
+   * cancelled prompt, not another error. The other trigger of the question.
    */
-  const biometricRecordMissing = useRef(false);
+  const biometricRecordUnusable = useRef(false);
   /**
    * Set when auto-lock fired while the question was open in this unlock call:
    * the wallet is locked again, so the call must not `refresh()` it open.
@@ -354,8 +362,8 @@ function UnlockPinScreen() {
       // neither flag is set; the opt-in check states that rule outright.
       const reason: ReenrolReason | null = biometricRecordInvalidated.current
         ? 'invalidated'
-        : biometricRecordMissing.current
-          ? 'missing'
+        : biometricRecordUnusable.current
+          ? 'unusable'
           : null;
       if (reason !== null && usePinSetupStore.getState().biometricOptIn !== false) {
         lockedUnderQuestion.current = false;
@@ -408,8 +416,12 @@ function UnlockPinScreen() {
         // Android the write may raise the system prompt. Cancelling it fails
         // the write after the drop, so no biometric record is left: the
         // invalidated key had to go first, a write over it fails. The PIN
-        // keeps working; the owner is told biometry is not set up.
-        await replaceBiometricSecret(secret);
+        // keeps working; the owner is told biometry is not set up. The same
+        // when the record lands outside a biometric storage (biometry removed
+        // meanwhile): the next read refuses it, and the question comes back.
+        if (!(await replaceBiometricSecret(secret))) {
+          toast.info(BIOMETRIC_NOT_SET_UP);
+        }
       } else if (answer === 'no') {
         usePinSetupStore.getState().setBiometricOptIn(false);
       }
@@ -459,11 +471,11 @@ function UnlockPinScreen() {
   async function handleBiometricUnlock(isAutoPrompt = false): Promise<void> {
     if (isVerifying || lockoutRemaining !== null) return;
     setIsVerifying(true);
-    // Standalone unlock path: no PIN verification here. The secret is
-    // protected by BIOMETRY_CURRENT_SET_OR_DEVICE_PASSCODE + SECURE_HARDWARE
-    // in unlockSecret.ts. Device biometry is treated as a sufficient factor.
+    // Standalone unlock path: no PIN verification here. The read accepts only
+    // a record in a biometric-protected storage (`BIOMETRY_CURRENT_SET` in
+    // unlockSecret.ts); device biometry is treated as a sufficient factor.
     try {
-      const secret = await retrieveUnlockSecret();
+      const secret = await retrieveBiometricUnlockSecret();
       await getWalletHandle().unlockWallet(secret);
       await useWalletStore.getState().refresh();
     } catch (err: unknown) {
@@ -472,8 +484,9 @@ function UnlockPinScreen() {
         setKeyInvalidated(true);
         return;
       }
-      if (isBiometricRecordMissing(err)) {
-        biometricRecordMissing.current = true;
+      if (isBiometricRecordUnusable(err)) {
+        biometricRecordUnusable.current = true;
+        setRecordUnusable(true);
       }
       if (!isAutoPrompt) {
         toast.error('Biometric unlock failed. Please use your PIN.');
@@ -613,9 +626,13 @@ function UnlockPinScreen() {
               Hidden after an explicit refusal (finding #11, acceptance criterion 3):
               offering the button to someone who just declined ignores their answer.
               `null` — never asked — keeps it visible, so behaviour before the
-              consent prompt exists is unchanged.
+              consent prompt exists is unchanged. Also hidden once this cycle's
+              read found the record invalidated or unusable: it could only fail.
             */}
-            {biometryType !== null && biometricOptIn !== false && !keyInvalidated && (
+            {biometryType !== null &&
+              biometricOptIn !== false &&
+              !keyInvalidated &&
+              !recordUnusable && (
               <View className="mt-4">
                 <Button
                   variant="ghost"

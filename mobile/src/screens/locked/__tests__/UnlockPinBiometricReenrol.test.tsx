@@ -1,6 +1,7 @@
 /**
  * UnlockPinScreen — the question "use biometry again?" after a correct PIN
- * when the biometric record turned out invalidated or missing, the auto-lock
+ * when the biometric record turned out invalidated or unusable (missing, with
+ * no biometric check, malformed), the record's own unlock path, the auto-lock
  * that covers the wallet while the question is open, and the recovery banner
  * text.
  *
@@ -108,8 +109,13 @@ const keychain = Keychain as unknown as {
   __invalidateKey(service: string): void;
   __skipCallsBeforeError(count: number): void;
   __simulateNextError(args: { code?: string; message: string }): void;
+  __simulateNextRawError(value: unknown): void;
   __getGetCallCounter(service: string): number;
+  __setWriteStorage(storage: string): void;
 };
+
+/** The storage react-native-keychain falls back to with no biometry enrolled. */
+const NO_AUTH = 'KeystoreAESGCM_NoAuth';
 
 /** The biometric record's service — `SERVICE` in `unlockSecret.ts`. */
 const BIOMETRIC = 'com.rustok.unlock';
@@ -546,6 +552,37 @@ describe('auto-lock while the question is open', () => {
     expect(useWalletStore.getState().phase).toBe('locked');
   });
 
+  it('also covers the answer while the system prompt for "Use Fingerprint" is up', async () => {
+    await seedInvalidatedRecord();
+    const tree = await mount();
+    await typePin(tree, PIN);
+    // The write waits for the owner at the system prompt.
+    let finishWrite: (() => void) | undefined;
+    const realSet = Keychain.setGenericPassword;
+    jest.spyOn(Keychain, 'setGenericPassword').mockImplementation(async (...args) => {
+      await new Promise<void>((resolve) => {
+        finishWrite = resolve;
+      });
+      return realSet(...args);
+    });
+    await press(tree, 'Use Fingerprint');
+    expect(finishWrite).toBeDefined();
+    expect(mockRust.openedWith).toBe(mockWalletSecret);
+
+    await act(async () => {
+      jest.advanceTimersByTime(31_000);
+      await drain();
+    });
+    expect(mockRust.openedWith).toBeNull();
+
+    await act(async () => {
+      finishWrite?.();
+      await drain();
+    });
+    expect(useWalletStore.getState().phase).toBe('locked');
+    expect(tree.root.findAllByType(PinPad)).toHaveLength(1);
+  });
+
   it('a short trip to the background leaves the question open', async () => {
     await seedInvalidatedRecord();
     const tree = await mount();
@@ -717,5 +754,122 @@ describe('the question\'s lifetime on the screen', () => {
 
     await press(tree, 'Use PIN only');
     expect(liveBackHandlers.size).toBe(0);
+  });
+});
+
+describe('a biometric record with no biometric check (a wallet set up before any fingerprint)', () => {
+  async function seedUnprotectedRecord(password = mockWalletSecret): Promise<void> {
+    keychain.__setWriteStorage(NO_AUTH);
+    await Keychain.setGenericPassword('rustok-unlock-user', password, {
+      service: BIOMETRIC,
+    });
+  }
+
+  it('does not open the wallet by itself, and the biometric button is gone', async () => {
+    await seedUnprotectedRecord();
+    const tree = await mount();
+
+    expect(keychain.__getGetCallCounter(BIOMETRIC)).toBe(1);
+    expect(mockRust.openedWith).toBeNull();
+    expect(useWalletStore.getState().phase).toBe('locked');
+    expect(hasLabel(tree, 'Unlock with Fingerprint')).toBe(false);
+  });
+
+  it('after the right PIN: the not-set-up question; "Use Fingerprint" rewrites the record under biometry', async () => {
+    await seedUnprotectedRecord();
+    const tree = await mount();
+    // A fingerprint is enrolled now: the rewrite lands in a biometric storage.
+    keychain.__setWriteStorage('KeystoreAESGCM');
+
+    await typePin(tree, PIN);
+    expect(screenText(tree)).toContain(QUESTION_NO_RECORD);
+
+    await press(tree, 'Use Fingerprint');
+
+    expect(mockToastInfo).not.toHaveBeenCalled();
+    expect(useWalletStore.getState().phase).toBe('unlocked');
+    const { retrieveBiometricUnlockSecret } = jest.requireActual('../../../lib/unlockSecret');
+    await expect(retrieveBiometricUnlockSecret()).resolves.toBe(mockWalletSecret);
+  });
+
+  it('a rewrite that lands outside a biometric storage again is not set up: told so, wallet opens, asked again next lock', async () => {
+    await seedUnprotectedRecord();
+    const first = await mount();
+    await typePin(first, PIN);
+
+    await press(first, 'Use Fingerprint');
+
+    expect(mockToastInfo).toHaveBeenCalledWith(NOT_SET_UP);
+    expect(useWalletStore.getState().phase).toBe('unlocked');
+
+    await act(async () => {
+      first.unmount();
+      mockRust.openedWith = null;
+      await useWalletStore.getState().refresh();
+    });
+    const second = await mount();
+    expect(mockRust.openedWith).toBeNull();
+    await typePin(second, PIN);
+    expect(screenText(second)).toContain(QUESTION_NO_RECORD);
+  });
+
+  it('"Use PIN only" turns biometry off and leaves the record in place', async () => {
+    await seedUnprotectedRecord();
+    const tree = await mount();
+    await typePin(tree, PIN);
+
+    await press(tree, 'Use PIN only');
+
+    expect(usePinSetupStore.getState().biometricOptIn).toBe(false);
+    expect(await Keychain.hasGenericPassword({ service: BIOMETRIC })).toBe(true);
+    expect(useWalletStore.getState().phase).toBe('unlocked');
+  });
+});
+
+describe('which failed reads count as an unusable record', () => {
+  it('a malformed record: no unlock by itself, no button, and the not-set-up question after the right PIN', async () => {
+    await Keychain.setGenericPassword('rustok-unlock-user', 'NOT-A-SECRET', {
+      service: BIOMETRIC,
+    });
+    const tree = await mount();
+    expect(mockRust.openedWith).toBeNull();
+    expect(hasLabel(tree, 'Unlock with Fingerprint')).toBe(false);
+
+    await typePin(tree, PIN);
+
+    expect(screenText(tree)).toContain(QUESTION_NO_RECORD);
+  });
+
+  it('no record: the button is gone after the read', async () => {
+    const tree = await mount();
+    expect(hasLabel(tree, 'Unlock with Fingerprint')).toBe(false);
+  });
+
+  it('an invalidated record: the button is gone after the read', async () => {
+    await seedInvalidatedRecord();
+    const tree = await mount();
+    expect(hasLabel(tree, 'Unlock with Fingerprint')).toBe(false);
+  });
+
+  it('control: a cancelled prompt on a protected record keeps the button', async () => {
+    await Keychain.setGenericPassword('rustok-unlock-user', mockWalletSecret, {
+      service: BIOMETRIC,
+    });
+    keychain.__skipCallsBeforeError(1);
+    keychain.__simulateNextError({ code: 'E_CRYPTO_FAILED', message: 'code: 10, msg: Cancel' });
+    const tree = await mount();
+    expect(hasLabel(tree, 'Unlock with Fingerprint')).toBe(true);
+  });
+
+  it('a failure outside the keychain (no native code, another message) is not unusable: button kept, no question', async () => {
+    keychain.__skipCallsBeforeError(1);
+    keychain.__simulateNextRawError(new Error('bridge unavailable'));
+    const tree = await mount();
+    expect(hasLabel(tree, 'Unlock with Fingerprint')).toBe(true);
+
+    await typePin(tree, PIN);
+
+    expect(anyQuestionShown(tree)).toBe(false);
+    expect(useWalletStore.getState().phase).toBe('unlocked');
   });
 });
