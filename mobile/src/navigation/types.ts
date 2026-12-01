@@ -95,10 +95,14 @@ export type BackupPhraseStackParamList = {
 // trip the serializable-state warning); the preview and the signature are
 // both built for it. Both push above Tabs (no tab bar) for the same
 // full-screen-flow reason as Receive.
+//
+// `Send` takes an optional `chainId` (decimal string) when it is opened
+// from an asset row on the wallet home: the form then starts on that
+// chain, even an empty one, instead of picking a funded chain itself.
 export type UnlockedParamList = {
   Tabs: NavigatorScreenParams<TabsParamList>;
   Receive: undefined;
-  Send: undefined;
+  Send: { chainId?: string } | undefined;
   ConfirmSend: { to: string; amountWei: string; chainId: string };
   BackupPhrase: NavigatorScreenParams<BackupPhraseStackParamList>;
 };

@@ -29,11 +29,14 @@ jest.mock('../../../hooks/useWallet', () => ({
 }));
 
 const mockNavigate = jest.fn();
+// Route params of the mounted screen; `undefined` = opened without a chain.
+let mockRouteParams: { chainId?: string } | undefined;
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({
     goBack: jest.fn(),
     navigate: mockNavigate,
   }),
+  useRoute: () => ({ key: 'Send', name: 'Send', params: mockRouteParams }),
 }));
 
 const mockedUseWallet = jest.mocked(useWallet);
@@ -157,6 +160,7 @@ describe('SendScreen', () => {
   beforeEach(() => {
     mockedUseWallet.mockReset();
     mockNavigate.mockReset();
+    mockRouteParams = undefined;
     refresh.mockClear();
     // Spy that keeps the real setter, so the store and MMKV still change.
     setExecutionChainIdSpy = jest.fn((id: bigint) => realSetExecutionChainId(id));
@@ -400,6 +404,37 @@ describe('SendScreen', () => {
     await press(tree, 'Arbitrum One');
     expect(useNetworkStore.getState().executionChainId).toBe(1n);
     expect(setExecutionChainIdSpy).not.toHaveBeenCalled();
+  });
+
+  // Opened from an asset row on the wallet home: the row's chain is the
+  // user's pick and stays, even when empty and another chain holds funds.
+  it('keeps an empty chain handed over by an asset row', async () => {
+    mockRouteParams = { chainId: '8453' };
+    mockedUseWallet.mockReturnValue(walletWith(balanceOf([[1n, 2n], [8453n, 0n]])));
+    // The asset row has already made Base the execution chain.
+    realSetExecutionChainId(8453n);
+    const tree = await mount();
+
+    expect(useNetworkStore.getState().executionChainId).toBe(8453n);
+    expect(setExecutionChainIdSpy.mock.calls).toEqual([[8453n]]);
+
+    // A later balance refresh does not move it either.
+    mockedUseWallet.mockReturnValue(walletWith(balanceOf([[1n, 2n], [8453n, 0n]])));
+    await act(async () => {
+      tree.update(<SendScreen />);
+    });
+    expect(useNetworkStore.getState().executionChainId).toBe(8453n);
+
+    await changeText(tree, 'Recipient address', VALID_ADDRESS);
+    await changeText(tree, 'Amount in ETH', '0.1');
+    expect(findByA11y(tree, 'Review transaction').props.disabled).toBe(true);
+  });
+
+  it('ignores a route chain that names no supported chain', async () => {
+    mockRouteParams = { chainId: '999999' };
+    mockedUseWallet.mockReturnValue(walletWith(balanceOf([[1n, 0n], [8453n, 1n]])));
+    await mount();
+    expect(useNetworkStore.getState().executionChainId).toBe(8453n);
   });
 
   it('does not navigate if the user taps Review before inputs are valid', async () => {
