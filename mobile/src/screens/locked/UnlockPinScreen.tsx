@@ -28,6 +28,19 @@
  * were; once it is written, neither the old PIN nor the old biometric record
  * opens the wallet until ConfirmPin writes the new records.
  *
+ * **Re-enabling biometry after a correct PIN.** When the biometric record
+ * turned out invalidated in this lock cycle, a correct PIN does not go
+ * straight to the wallet: once the wallet accepted the secret, the screen asks
+ * whether to use biometry again. Order: PIN → secret from the PIN record →
+ * `unlockWallet(secret)` → question → answer → `refresh()`. The wallet takes
+ * the secret first so that only a secret it has just accepted can be written
+ * into a new biometric record; `refresh()` comes last because it unmounts this
+ * screen. "Yes" re-creates the record from that secret, "No" turns biometry
+ * off, system Back leaves both as they are. The secret stays a local of the
+ * unlock call — never state, a ref or a store — and is dropped once the answer
+ * is handled. The question is unreachable without the PIN: the only way in is
+ * the match branch of `handleVerifyResult`, after `unlockWallet` succeeded.
+ *
  * **Argon2 spinner threshold (§ 5.1 line 483):** verifyPin can take
  * 200-500ms на mid-range Android. Below 200ms — no spinner (avoids
  * flash). Beyond 200ms — full-screen SpinnerOverlay locks the PinPad
@@ -56,7 +69,7 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { BackHandler, ScrollView, Text, View } from 'react-native';
 import * as Keychain from 'react-native-keychain';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -69,6 +82,7 @@ import {
   // Biometric path keeps the legacy record — that record IS the biometric
   // factor, and finding #11 deliberately leaves it untouched.
   retrieveUnlockSecret,
+  replaceBiometricSecret,
   unlockSecretViaPin,
   UnlockSecretException,
 } from '../../lib/unlockSecret';
@@ -111,6 +125,12 @@ function isKeyInvalidatedError(err: unknown): boolean {
   );
 }
 
+/** How the owner left the "use biometry again?" question. */
+type ReenrolAnswer = 'yes' | 'no' | 'dismissed';
+
+/** Same text ConfirmPin shows when writing the biometric record fails. */
+const BIOMETRIC_NOT_SET_UP = 'Biometric unlock is not set up. Use your PIN to unlock.';
+
 function UnlockPinScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<Nav>();
@@ -123,6 +143,14 @@ function UnlockPinScreen() {
   const [showError, setShowError] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
   const [keyInvalidated, setKeyInvalidated] = useState(false);
+  /**
+   * The invalidation came from the PIN path itself: no PIN record yet, and the
+   * old biometric record it falls back to is dead. The PIN cannot open the
+   * wallet then, so the banner must not say it can.
+   */
+  const [pinPathBlocked, setPinPathBlocked] = useState(false);
+  /** `asking` — buttons live; `saving` — answer given, its work in progress. */
+  const [reenrol, setReenrol] = useState<'closed' | 'asking' | 'saving'>('closed');
   const [lockoutRemaining, setLockoutRemaining] = useState<number | null>(null);
   const [biometryType, setBiometryType] = useState<Keychain.BIOMETRY_TYPE | null>(null);
 
@@ -133,6 +161,16 @@ function UnlockPinScreen() {
   const verifyInFlight = useRef(false);
   /** Guards the once-per-lock-cycle biometric auto-start — see the effect below. */
   const autoPromptFired = useRef(false);
+  /**
+   * Set when reading the biometric record failed with an invalidated key in
+   * this lock cycle (one mount = one cycle). The only trigger of the question.
+   */
+  const biometricRecordInvalidated = useRef(false);
+  /**
+   * Settles the pending question. Holds the resolver only, never the secret;
+   * cleared on the first answer so a second tap or Back does nothing.
+   */
+  const settleReenrol = useRef<((answer: ReenrolAnswer) => void) | null>(null);
 
   // Detect available biometric type on mount (skip on simulator where
   // biometry is unavailable).
@@ -166,7 +204,8 @@ function UnlockPinScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- handleBiometricUnlock lives in the component closure; including it would re-run this effect on every render, which is exactly the re-prompt loop the ref guards against.
   }, [biometryType, biometricOptIn]);
 
-  // Cleanup all timers on unmount.
+  // Cleanup all timers on unmount. A question still open at that point is
+  // settled as dismissed, so the unlock call finishes and drops the secret.
   useEffect(() => {
     const timers = shakeTimers.current;
     return () => {
@@ -174,8 +213,21 @@ function UnlockPinScreen() {
       if (verifySpinnerTimer.current !== null) {
         clearTimeout(verifySpinnerTimer.current);
       }
+      // Reads a ref, so the first render's copy of the function is current.
+      answerReenrol('dismissed');
     };
   }, []);
+
+  // System Back while the question is open closes it without an answer
+  // instead of leaving the app with the wallet already open underneath.
+  useEffect(() => {
+    if (reenrol !== 'asking') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      answerReenrol('dismissed');
+      return true;
+    });
+    return () => sub.remove();
+  }, [reenrol]);
 
   // Lockout countdown — driven off store's lockoutUntil so it reacts
   // immediately к recordFailedAttempt(). Ticks every 1s; clears
@@ -269,6 +321,15 @@ function UnlockPinScreen() {
     try {
       const secret = await unlockSecretViaPin(enteredPin);
       await getWalletHandle().unlockWallet(secret);
+      // Only here, after a correct PIN and a secret the wallet accepted —
+      // see the header. With biometry turned off nothing reads the record, so
+      // the flag stays unset; the opt-in check states that rule outright.
+      if (
+        biometricRecordInvalidated.current &&
+        usePinSetupStore.getState().biometricOptIn !== false
+      ) {
+        await offerBiometricReenrol(secret);
+      }
       await useWalletStore.getState().refresh();
       // RootNavigator now switches phase='unlocked' → Tabs. Component
       // unmounts; no explicit navigate needed.
@@ -276,9 +337,44 @@ function UnlockPinScreen() {
       setDigits('');
       if (isKeyInvalidatedError(err)) {
         setKeyInvalidated(true);
+        setPinPathBlocked(true);
         return;
       }
       toast.error('Could not unlock wallet. Please try again.');
+    }
+  }
+
+  function answerReenrol(answer: ReenrolAnswer): void {
+    const settle = settleReenrol.current;
+    settleReenrol.current = null;
+    settle?.(answer);
+  }
+
+  /**
+   * Ask once, then act on the answer. Never throws: the wallet is already
+   * open in Rust, and the caller must still reach `refresh()`.
+   */
+  async function offerBiometricReenrol(secret: string): Promise<void> {
+    const answer = await new Promise<ReenrolAnswer>((resolve) => {
+      settleReenrol.current = resolve;
+      setReenrol('asking');
+    });
+    setReenrol('saving');
+    try {
+      if (answer === 'yes') {
+        // Drops the dead record, then writes this secret under biometry. On
+        // Android the write may raise the system prompt. Cancelling it fails
+        // the write after the drop, so no biometric record is left: the
+        // invalidated key had to go first, a write over it fails. The PIN
+        // keeps working; the owner is told biometry is not set up.
+        await replaceBiometricSecret(secret);
+      } else if (answer === 'no') {
+        usePinSetupStore.getState().setBiometricOptIn(false);
+      }
+    } catch {
+      toast.info(BIOMETRIC_NOT_SET_UP);
+    } finally {
+      setReenrol('closed');
     }
   }
 
@@ -316,6 +412,7 @@ function UnlockPinScreen() {
       await useWalletStore.getState().refresh();
     } catch (err: unknown) {
       if (isKeyInvalidatedError(err)) {
+        biometricRecordInvalidated.current = true;
         setKeyInvalidated(true);
         return;
       }
@@ -327,8 +424,13 @@ function UnlockPinScreen() {
     }
   }
 
+  const label = biometryLabel(biometryType);
+  const biometryChanged = `${label} unlock stopped working because the fingerprints or face data on this device changed.`;
+
   // Shown above the PIN pad, never instead of it: the PIN record still opens
-  // the wallet after a biometric change.
+  // the wallet after a biometric change. The one exception is a wallet with no
+  // PIN record yet, whose PIN path reads the dead record — then only the
+  // recovery phrase helps, and the text says so.
   const recoveryBanner = keyInvalidated ? (
     <View
       accessibilityRole="alert"
@@ -338,12 +440,14 @@ function UnlockPinScreen() {
         ⚠ Your device security has changed
       </Text>
       <Text className="text-ink-muted text-sm mb-3">
-        Your encrypted unlock key is no longer accessible. This typically
-        happens after adding or removing fingerprints / Face ID.
+        {pinPathBlocked
+          ? biometryChanged
+          : `${biometryChanged} Your PIN still unlocks your wallet.`}
       </Text>
       <Text className="text-ink-muted text-sm mb-4">
-        Restore your wallet using your 12-word recovery phrase to set up а
-        new PIN.
+        {pinPathBlocked
+          ? 'Restore your wallet with your 12-word recovery phrase to set up a new PIN.'
+          : 'Forgot your PIN? Restore your wallet with your 12-word recovery phrase.'}
       </Text>
       <Button
         variant="primary"
@@ -372,56 +476,98 @@ function UnlockPinScreen() {
         paddingBottom: insets.bottom + 24,
       }}
     >
-      {recoveryBanner !== null && <View className="px-6">{recoveryBanner}</View>}
-      <View className="flex-1 items-center justify-center px-6">
-        <Text
-          className="text-ink-primary text-2xl font-semibold mb-2"
-          accessibilityRole="header"
-        >
-          Enter your PIN
-        </Text>
-        <Text className="text-ink-muted text-base mb-10 text-center">
-          6 digits to unlock your wallet
-        </Text>
-        <View className="mb-4">
-          <PinDots count={digits.length} error={showError} />
-        </View>
-        {lockoutRemaining !== null && (
+      {reenrol !== 'closed' ? (
+        // Replaces the banner and the pad: the wallet is already open, and the
+        // banner's recovery button would lock it again under an open question.
+        <View className="flex-1 justify-center px-6">
           <Text
-            className="text-semantic-danger text-sm mb-6"
-            accessibilityLabel={`Lockout — wait ${lockoutSeconds} seconds before retrying`}
-            accessibilityLiveRegion="polite"
+            className="text-ink-primary text-2xl font-semibold mb-3"
+            accessibilityRole="header"
           >
-            Too many attempts — wait {lockoutSeconds}s before retrying
+            {`Use ${label} to unlock again?`}
           </Text>
-        )}
-        {lockoutRemaining === null && <View className="mb-8" />}
-        <PinPad
-          onPressDigit={handlePressDigit}
-          onPressBackspace={handlePressBackspace}
-          disabled={padDisabled}
-        />
-        {/*
-          Hidden after an explicit refusal (finding #11, acceptance criterion 3):
-          offering the button to someone who just declined ignores their answer.
-          `null` — never asked — keeps it visible, so behaviour before the
-          consent prompt exists is unchanged.
-        */}
-        {biometryType !== null && biometricOptIn !== false && !keyInvalidated && (
-          <View className="mt-4">
+          <Text className="text-ink-muted text-base mb-3">
+            {biometryChanged}
+          </Text>
+          <Text className="text-ink-muted text-base mb-8">
+            Turn it back on only if every fingerprint and face saved on this
+            device is yours. You can change this later in Settings.
+          </Text>
+          <Button
+            variant="primary"
+            size="lg"
+            disabled={reenrol !== 'asking'}
+            onPress={() => answerReenrol('yes')}
+            accessibilityLabel={`Use ${label}`}
+          >
+            {`Use ${label}`}
+          </Button>
+          <View className="mt-3">
             <Button
-              variant="ghost"
-              size="sm"
-              onPress={() => {
-                handleBiometricUnlock().catch(() => {});
-              }}
-              accessibilityLabel={`Unlock with ${biometryLabel(biometryType)}`}
+              variant="secondary"
+              size="lg"
+              disabled={reenrol !== 'asking'}
+              onPress={() => answerReenrol('no')}
+              accessibilityLabel="Use PIN only"
             >
-              Unlock with {biometryLabel(biometryType)}
+              Use PIN only
             </Button>
           </View>
-        )}
-      </View>
+        </View>
+      ) : (
+        <>
+          {recoveryBanner !== null && <View className="px-6">{recoveryBanner}</View>}
+          <View className="flex-1 items-center justify-center px-6">
+            <Text
+              className="text-ink-primary text-2xl font-semibold mb-2"
+              accessibilityRole="header"
+            >
+              Enter your PIN
+            </Text>
+            <Text className="text-ink-muted text-base mb-10 text-center">
+              6 digits to unlock your wallet
+            </Text>
+            <View className="mb-4">
+              <PinDots count={digits.length} error={showError} />
+            </View>
+            {lockoutRemaining !== null && (
+              <Text
+                className="text-semantic-danger text-sm mb-6"
+                accessibilityLabel={`Lockout — wait ${lockoutSeconds} seconds before retrying`}
+                accessibilityLiveRegion="polite"
+              >
+                Too many attempts — wait {lockoutSeconds}s before retrying
+              </Text>
+            )}
+            {lockoutRemaining === null && <View className="mb-8" />}
+            <PinPad
+              onPressDigit={handlePressDigit}
+              onPressBackspace={handlePressBackspace}
+              disabled={padDisabled}
+            />
+            {/*
+              Hidden after an explicit refusal (finding #11, acceptance criterion 3):
+              offering the button to someone who just declined ignores their answer.
+              `null` — never asked — keeps it visible, so behaviour before the
+              consent prompt exists is unchanged.
+            */}
+            {biometryType !== null && biometricOptIn !== false && !keyInvalidated && (
+              <View className="mt-4">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onPress={() => {
+                    handleBiometricUnlock().catch(() => {});
+                  }}
+                  accessibilityLabel={`Unlock with ${biometryLabel(biometryType)}`}
+                >
+                  Unlock with {biometryLabel(biometryType)}
+                </Button>
+              </View>
+            )}
+          </View>
+        </>
+      )}
       {isVerifying && (
         <View
           className="absolute inset-0 items-center justify-center bg-canvas/70"
