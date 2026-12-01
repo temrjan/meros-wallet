@@ -32,12 +32,14 @@
  *
  * `activityStore` holds every chain's history. This screen keeps its own
  * chain chips: it shows only the entries of `executionChainId`, and polls
- * only while one of those is pending.
+ * only while one of those is pending and the screen has focus. A tick is
+ * skipped while a fetch is still in flight, so a slow explorer response
+ * is never aborted by the next tick.
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Linking, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useShallow } from 'zustand/react/shallow';
 import type { TransactionHistoryEntry } from 'react-native-rustok-bridge';
@@ -69,6 +71,7 @@ function ActivityScreen() {
     [entries, executionChainId],
   );
   const [refreshing, setRefreshing] = useState(false);
+  const isFocused = useIsFocused();
 
   useFocusEffect(
     useCallback(() => {
@@ -95,14 +98,15 @@ function ActivityScreen() {
     }
     hadPendingRef.current = hasPending;
 
-    if (!hasPending) {
+    if (!hasPending || !isFocused) {
       return undefined;
     }
     const timer = setInterval(() => {
+      if (useActivityStore.getState().inFlight !== undefined) return;
       fetch().catch(() => undefined);
     }, PENDING_POLL_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [hasPending, fetch]);
+  }, [hasPending, isFocused, fetch]);
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
