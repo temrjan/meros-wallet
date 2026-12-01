@@ -217,6 +217,11 @@ describe('retrieveBiometricUnlockSecret', () => {
     },
   );
 
+  test('creation and import take the secret of an existing record outside a biometric storage', async () => {
+    await seed('KeystoreAESGCM_NoAuth');
+    await expect(mod.getOrCreateUnlockSecret()).resolves.toBe(SECRET_HEX);
+  });
+
   test('the PIN-side read still gives the secret of an unprotected record', async () => {
     await seed('KeystoreAESGCM_NoAuth');
     await expect(mod.retrieveUnlockSecret()).resolves.toBe(SECRET_HEX);

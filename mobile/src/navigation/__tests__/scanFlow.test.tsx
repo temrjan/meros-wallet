@@ -317,6 +317,34 @@ describe('scan from the recipient field of Send', () => {
     expect(screenText(tree).some((t) => t.startsWith('QR specifies'))).toBe(false);
   });
 
+  it('the network notice follows the selected chain, not Ethereum', async () => {
+    // Base selected and funded, so the send form's first pick keeps it.
+    useWalletStore.setState({
+      balance: {
+        ...BALANCE,
+        chains: BALANCE.chains.map((c) =>
+          c.chainId === 8453n ? { ...c, balanceWei: ONE_ETH, balanceFormatted: '1' } : c,
+        ),
+      },
+    });
+    useNetworkStore.setState({ executionChainId: 8453n, showTestnets: false, portfolioFilter: 'all' });
+    const { tree, ref } = await mountApp();
+    await openSendThenScan(tree, ref);
+    expect(useNetworkStore.getState().executionChainId).toBe(8453n);
+
+    // The code names the selected chain (Base): nothing to say.
+    await cameraReads(`ethereum:${ADDR_1}@8453`);
+    expect(fieldValue(tree, 'Recipient address')).toBe(ADDR_1);
+    expect(screenText(tree).some((t) => t.startsWith('QR specifies'))).toBe(false);
+
+    // The code names Ethereum while Base is selected: the notice says so.
+    await press(tree, 'Scan recipient QR code');
+    await cameraReads(`ethereum:${ADDR_2}@1`);
+    expect(fieldValue(tree, 'Recipient address')).toBe(ADDR_2);
+    expect(screenText(tree)).toContain('QR specifies Ethereum; verify selected network before sending');
+    expect(useNetworkStore.getState().executionChainId).toBe(8453n);
+  });
+
   it('an unknown chain id longer than 16 digits is cut with "…" in the notice', async () => {
     const { tree, ref } = await mountApp();
     await openSendThenScan(tree, ref);

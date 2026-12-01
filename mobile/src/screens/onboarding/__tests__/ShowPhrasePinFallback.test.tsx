@@ -417,6 +417,38 @@ describe('leaving the PIN step', () => {
     expect(mockReveal).not.toHaveBeenCalled();
   });
 
+  it('system Back does not leave the PIN step while a matching PIN can still reveal; the words then show', async () => {
+    // The PIN matches; reading the PIN record is still pending.
+    let release!: (secret: string) => void;
+    mockUnlockSecretViaPin.mockImplementation(
+      () =>
+        new Promise<string>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const tree = await mount();
+    expect(pinStepShown(tree)).toBe(true);
+    await typePin(tree, PIN);
+    expect(mockUnlockSecretViaPin).toHaveBeenCalledWith(PIN);
+    expect(mockReveal).not.toHaveBeenCalled();
+
+    mockDispatch.mockClear();
+    let handled: boolean | null | undefined;
+    await act(async () => {
+      handled = pressBack();
+      await drain();
+    });
+    expect(handled).toBe(true);
+    expect(mockDispatch).not.toHaveBeenCalled();
+
+    await act(async () => {
+      release(mockWalletSecret);
+      await drain();
+    });
+    expect(mockReveal).toHaveBeenCalledTimes(1);
+    expect(wordsShown(tree)).toBe(true);
+  });
+
   it('system Back leaves the PIN step, but is consumed once the words are on screen', async () => {
     const first = await mount();
     expect(pinStepShown(first)).toBe(true);
