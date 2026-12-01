@@ -23,9 +23,15 @@
  * (together with `walletStore.refresh()`), and when a finished send lands
  * here with `{ segment: 'activity' }`. On `Assets`, opening the screen and
  * pull-to-refresh call `walletStore.refresh()` only, so the explorer is
- * never queried. The landing parameter is cleared once read, so the next
- * send with the same value opens the segment and loads the history again
- * (the tab stays mounted between sends).
+ * never queried.
+ *
+ * A send returns to this same mounted screen (`ConfirmSendScreen` pops
+ * back to the existing `Tabs` route). Every landing hands over a new
+ * params object, and the screen acts on each object once, compared by
+ * identity, so a second send with the same `segment` value opens the
+ * segment and loads the history again. The parameter is not cleared with
+ * `setParams`: the parent `Tabs` route still holds the nested params, and
+ * the tab navigator applies them to `Wallet` again.
  *
  * While any stored entry is pending, the history is re-fetched every 5 s,
  * but only while this screen has focus and `Activity` is open; a tick is
@@ -65,6 +71,7 @@ import { usePalette } from '../../hooks/usePalette';
 import { useWallet } from '../../hooks/useWallet';
 import { getChainByKey, visibleChains, type ChainKey } from '../../lib/chains';
 import { ACTIVITY_PREVIEW_LIMIT } from '../../lib/dayGroups';
+import { historyFailures } from '../../lib/historyErrors';
 import {
   assetSections,
   distribution,
@@ -163,6 +170,7 @@ function WalletScreen() {
 
   const activityPhase = useActivityStore((s) => s.phase);
   const activityError = useActivityStore((s) => s.error);
+  const historyErrors = useActivityStore((s) => s.errors);
   const fetchActivity = useActivityStore((s) => s.fetch);
   const hasPending = useHasPendingActivity();
   const visibleActivity = useVisibleActivity();
@@ -184,16 +192,18 @@ function WalletScreen() {
   );
   const historyItems = useMemo<ListItem[]>(
     () => [
-      ...activityItems(
-        activityPhase,
-        activityError,
-        visibleActivity,
-        new Date(),
-        ACTIVITY_PREVIEW_LIMIT,
-      ),
+      ...activityItems({
+        phase: activityPhase,
+        error: activityError,
+        visible: visibleActivity,
+        failures: historyFailures(historyErrors, showTestnets, portfolioFilter),
+        singleChain: getChainByKey(portfolioFilter) !== undefined,
+        now: new Date(),
+        limit: ACTIVITY_PREVIEW_LIMIT,
+      }),
       { kind: 'recent_link', key: 'recent-link' },
     ],
-    [activityPhase, activityError, visibleActivity],
+    [activityPhase, activityError, visibleActivity, historyErrors, showTestnets, portfolioFilter],
   );
   const items = segment === 'assets' ? assetsItems : historyItems;
 
@@ -210,15 +220,16 @@ function WalletScreen() {
     [segment, loadActivity],
   );
 
-  // A finished send lands here with `{ segment: 'activity' }`. The value is
-  // cleared at once, so the next send sets it again and is seen again.
-  const landingSegment = route.params?.segment;
+  // A finished send lands here with `{ segment: 'activity' }`. Each landing
+  // is a new params object; it is acted on once.
+  const landing = route.params;
+  const handledLanding = useRef<typeof landing>(undefined);
   useEffect(() => {
-    if (landingSegment === undefined) return;
-    navigation.setParams({ segment: undefined });
-    setSegment(landingSegment);
-    if (landingSegment === 'activity') loadActivity();
-  }, [landingSegment, navigation, loadActivity]);
+    if (landing?.segment === undefined || landing === handledLanding.current) return;
+    handledLanding.current = landing;
+    setSegment(landing.segment);
+    if (landing.segment === 'activity') loadActivity();
+  }, [landing, loadActivity]);
 
   // Pending poll: only with focus and only on `Activity`.
   usePendingPoll(isFocused && segment === 'activity');

@@ -80,8 +80,10 @@
  * - **Post-broadcast UX.** Toast with truncated tx hash and in-app
  *   handoff to the wallet's Activity segment (tapping a row there opens
  *   the chain explorer on demand without yanking the user out of the
- *   wallet immediately on broadcast). `walletStore.refresh` runs detached
- *   so the balance updates while we navigate.
+ *   wallet immediately on broadcast). The handoff pops back to the
+ *   existing `Tabs` route, so the send screens leave the stack and Back
+ *   cannot return to a confirmed send. `walletStore.refresh` runs
+ *   detached so the balance updates while we navigate.
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -464,8 +466,13 @@ function ConfirmSendScreen() {
       // Detached refresh — navigation happens immediately so the user
       // lands on the wallet's Activity segment without waiting for the
       // balance round-trip. The segment loads the history itself.
+      //
+      // `popTo` goes back to the existing `Tabs` route and removes `Send`
+      // and this screen from the stack. A plain `navigate` would push a
+      // second `Tabs` on top, and Back would return to this screen with
+      // Confirm enabled again for an operation already sent.
       refresh().catch(() => undefined);
-      navigation.navigate('Tabs', { screen: 'Wallet', params: { segment: 'activity' } });
+      navigation.popTo('Tabs', { screen: 'Wallet', params: { segment: 'activity' } });
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : 'Send failed';
       toast.error(message);

@@ -3,10 +3,12 @@
  * `Activity` segment of `WalletScreen` and `RecentActivityScreen`.
  *
  * `activityItems()` turns the store's load state and the visible entries
- * into list items: an error line with Retry, a spinner while nothing has
- * loaded, the empty state, then the entries under their Today / Yesterday /
- * Earlier headers. `ActivityListItem` renders one of them; a transaction
- * row opens that transaction in its chain's explorer.
+ * into list items: an error line with Retry, a line naming the chains
+ * whose history did not load, a spinner while nothing has loaded, the
+ * empty state, then the entries under their Today / Yesterday / Earlier
+ * headers. A chain whose history did not load is never presented as a
+ * chain without transactions. `ActivityListItem` renders one item; a
+ * transaction row opens that transaction in its chain's explorer.
  */
 
 import React from 'react';
@@ -18,26 +20,49 @@ import { toast } from './Toast';
 import { TransactionRow } from './TransactionRow';
 import { txUrl } from '../lib/chainExplorer';
 import { groupByDay } from '../lib/dayGroups';
+import { historyFailureText, type HistoryFailures } from '../lib/historyErrors';
 import type { ActivityPhase } from '../stores/activityStore';
 
 export type ActivityItem =
   | { kind: 'day'; key: string; label: string }
   | { kind: 'tx'; key: string; entry: TransactionHistoryEntry }
   | { kind: 'activity_loading'; key: string }
-  | { kind: 'activity_empty'; key: string }
-  | { kind: 'activity_error'; key: string; message: string };
+  | { kind: 'activity_empty'; key: string; message: string }
+  | { kind: 'activity_error'; key: string; message: string }
+  | { kind: 'history_failed'; key: string; message: string };
+
+export interface ActivityItemsInput {
+  phase: ActivityPhase;
+  error: string | undefined;
+  /** Entries that pass `showTestnets` and the portfolio filter. */
+  visible: readonly TransactionHistoryEntry[];
+  /** Shown chains whose history did not load (`historyFailures()`). */
+  failures: HistoryFailures;
+  /** `true` when the portfolio filter selects one chain. */
+  singleChain: boolean;
+  now: Date;
+  /** Keep only the first `limit` entries; all when omitted. */
+  limit?: number;
+}
+
+function emptyMessage(singleChain: boolean, someFailed: boolean): string {
+  if (singleChain) return 'No transactions on this network.';
+  return someFailed ? 'No transactions on the other networks.' : 'No transactions yet.';
+}
 
 /**
- * List items for the history: the load state, then the first `limit`
- * visible entries (all of them when omitted) under their day headers.
+ * List items for the history: the load state, the history failures, then
+ * the visible entries under their day headers.
  */
-export function activityItems(
-  phase: ActivityPhase,
-  error: string | undefined,
-  visible: readonly TransactionHistoryEntry[],
-  now: Date,
-  limit?: number,
-): ActivityItem[] {
+export function activityItems({
+  phase,
+  error,
+  visible,
+  failures,
+  singleChain,
+  now,
+  limit,
+}: ActivityItemsInput): ActivityItem[] {
   const items: ActivityItem[] = [];
   if (phase === 'error') {
     items.push({
@@ -46,11 +71,24 @@ export function activityItems(
       message: error ?? 'Could not load transactions',
     });
   }
+  const failureText = historyFailureText(failures);
+  if (failureText !== undefined) {
+    items.push({ kind: 'history_failed', key: 'history-failed', message: failureText });
+  }
   if (visible.length === 0) {
     if (phase === 'idle' || phase === 'loading') {
       items.push({ kind: 'activity_loading', key: 'activity-loading' });
     } else if (phase === 'loaded') {
-      items.push({ kind: 'activity_empty', key: 'activity-empty' });
+      // The filtered chain's history did not load: the failure line says so,
+      // and "no transactions" would be wrong.
+      const filteredChainFailed = singleChain && failures.chains.length > 0;
+      if (!filteredChainFailed) {
+        items.push({
+          kind: 'activity_empty',
+          key: 'activity-empty',
+          message: emptyMessage(singleChain, failureText !== undefined),
+        });
+      }
     }
     return items;
   }
@@ -106,9 +144,13 @@ export function ActivityListItem({ item, onRetry }: ActivityListItemProps) {
           <Text className="mb-1.5 font-serif text-[22px] text-ink-primary">
             Nothing here yet
           </Text>
-          <Text className="text-center text-sm text-ink-2">
-            No transactions on this network.
-          </Text>
+          <Text className="text-center text-sm text-ink-2">{item.message}</Text>
+        </View>
+      );
+    case 'history_failed':
+      return (
+        <View accessibilityLabel="History failed" className="flex-row px-5 pb-1 pt-3">
+          <Text className="text-xs font-semibold text-semantic-warn">{item.message}</Text>
         </View>
       );
     case 'activity_error':

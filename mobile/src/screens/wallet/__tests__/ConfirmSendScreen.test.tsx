@@ -47,6 +47,7 @@ jest.mock('../../../components/Toast', () => ({
 }));
 
 const mockNavigate = jest.fn();
+const mockPopTo = jest.fn();
 const mockGoBack = jest.fn();
 const DEFAULT_ROUTE_PARAMS = {
   to: '0x97beed7ff45dfe2d5802686821a0196070cf1951',
@@ -57,6 +58,7 @@ let mockRouteParams = { ...DEFAULT_ROUTE_PARAMS };
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({
     navigate: mockNavigate,
+    popTo: mockPopTo,
     goBack: mockGoBack,
   }),
   useRoute: () => ({ params: mockRouteParams }),
@@ -159,6 +161,7 @@ describe('ConfirmSendScreen', () => {
   beforeEach(() => {
     mockedGetWalletHandle.mockReset();
     mockNavigate.mockReset();
+    mockPopTo.mockReset();
     mockGoBack.mockReset();
     mockedToast.success.mockReset();
     mockedToast.error.mockReset();
@@ -438,10 +441,11 @@ describe('ConfirmSendScreen', () => {
       },
     ]);
     expect(getOperationStatus).toHaveBeenCalledWith('0xoperationid');
-    expect(mockNavigate).toHaveBeenCalledWith('Tabs', {
+    expect(mockPopTo).toHaveBeenCalledWith('Tabs', {
       screen: 'Wallet',
       params: { segment: 'activity' },
     });
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   it('a preview built for another chain than the route chain cannot be signed', async () => {
@@ -492,10 +496,11 @@ describe('ConfirmSendScreen', () => {
         data: '0x',
       },
     ]);
-    expect(mockNavigate).toHaveBeenCalledWith('Tabs', {
+    expect(mockPopTo).toHaveBeenCalledWith('Tabs', {
       screen: 'Wallet',
       params: { segment: 'activity' },
     });
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   it('a failed status observed by polling never reaches the success path', async () => {
@@ -515,6 +520,7 @@ describe('ConfirmSendScreen', () => {
     expect(mockedToast.error).toHaveBeenCalledWith('transaction reverted on-chain');
     expect(mockedToast.success).not.toHaveBeenCalled();
     expect(mockNavigate).not.toHaveBeenCalled();
+    expect(mockPopTo).not.toHaveBeenCalled();
     // User stays on Confirm, button re-enabled for retry.
     expect(findByA11y(tree, 'Confirm send').props.disabled).toBe(false);
   });
@@ -538,6 +544,7 @@ describe('ConfirmSendScreen', () => {
     expect(mockedToast.error).toHaveBeenCalledWith('rpc down');
     expect(mockedToast.success).not.toHaveBeenCalled();
     expect(mockNavigate).not.toHaveBeenCalled();
+    expect(mockPopTo).not.toHaveBeenCalled();
     expect(findByA11y(tree, 'Confirm send').props.disabled).toBe(false);
   });
 
@@ -551,10 +558,11 @@ describe('ConfirmSendScreen', () => {
       findByA11y(tree, 'Confirm send').props.onPress();
     });
     expect(openSpy).not.toHaveBeenCalled();
-    expect(mockNavigate).toHaveBeenCalledWith('Tabs', {
+    expect(mockPopTo).toHaveBeenCalledWith('Tabs', {
       screen: 'Wallet',
       params: { segment: 'activity' },
     });
+    expect(mockNavigate).not.toHaveBeenCalled();
     openSpy.mockRestore();
   });
 
@@ -570,6 +578,7 @@ describe('ConfirmSendScreen', () => {
     // can retry.
     expect(executeOperation).toHaveBeenCalledTimes(1);
     expect(mockNavigate).not.toHaveBeenCalled();
+    expect(mockPopTo).not.toHaveBeenCalled();
     // Confirm button is re-enabled for retry.
     expect(findByA11y(tree, 'Confirm send').props.disabled).toBe(false);
   });

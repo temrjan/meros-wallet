@@ -241,6 +241,20 @@ describe('RecentActivityScreen', () => {
     expect(tree.root.findByType(Modal).props.isOpen).toBe(false);
   });
 
+  it('a filter on a chain whose history failed shows the failure, not an empty network', async () => {
+    mockGetTransactionHistory.mockResolvedValue({
+      transactions: [tx('0xeth', 1n)],
+      errors: ['Base: timeout'],
+    });
+    setFilter('eip155:8453');
+    const tree = await mount(<RecentActivityScreen />);
+
+    expect(texts(tree)).toContain("Couldn't load history for: Base");
+    expect(texts(tree)).not.toContain('No transactions on this network.');
+    // The footer stays.
+    expect(texts(tree)).toContain('Older transactions — view in explorer');
+  });
+
   it('pull-to-refresh reloads the history', async () => {
     const tree = await mount(<RecentActivityScreen />);
     await act(async () => {

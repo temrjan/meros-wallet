@@ -33,8 +33,14 @@
  * place. The previous `address` and `balance` stay visible while the
  * fetch runs, and a failed fetch sets only `error`, so a pull-to-refresh
  * never blanks the wallet screen. From any other phase `refresh()` takes
- * the cold path and clears the fields first, so data never leaks across
- * phases.
+ * the cold path and clears the fields before it fetches.
+ *
+ * Known gap (also in the cold path): a fetch writes its result without
+ * re-checking the phase. If the wallet is locked while an in-place
+ * refresh still waits for the network, the late answer writes the old
+ * `address` and `balance` into the store after the lock has set
+ * `phase: 'locked'`. The locked screens do not show these fields, and the
+ * next unlock takes the cold path and clears them first.
  *
  * `_qaForcePhase` is a `__DEV__`-only QA escape hatch that lets QA
  * flip routing branches without going through real bridge state.

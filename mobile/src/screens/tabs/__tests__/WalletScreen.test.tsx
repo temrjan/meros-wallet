@@ -9,8 +9,10 @@
  * the activity store: its `fetch()` is wrapped by a spy that calls the real
  * one, which reaches the mocked `WalletHandle.getTransactionHistory`.
  *
- * Navigation is mocked with a route whose params `setParams` really
- * updates, as the navigator does, and a focus flag tests can flip.
+ * Navigation is mocked with route params tests can replace and a focus flag
+ * tests can flip. The landing after a send on the real navigators is
+ * covered by `navigation/__tests__/sendLanding.test.tsx`; the landing
+ * tests here only pin down how this screen treats the params it is given.
  */
 
 import React from 'react';
@@ -43,14 +45,10 @@ jest.mock('../../../lib/walletHandle', () => ({
 const mockNavigate = jest.fn();
 let mockRouteParams: { segment?: 'assets' | 'activity' } | undefined;
 let mockFocused = true;
-const mockSetParams = jest.fn((params: { segment?: 'assets' | 'activity' }) => {
-  mockRouteParams = { ...mockRouteParams, ...params };
-});
 // One object for every render, as the navigator gives a screen.
 const mockNavigation = {
   navigate: mockNavigate,
   goBack: jest.fn(),
-  setParams: mockSetParams,
 };
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => mockNavigation,
@@ -173,7 +171,6 @@ describe('WalletScreen', () => {
     mockNavigate.mockReset();
     mockGetTransactionHistory.mockReset();
     mockGetTransactionHistory.mockResolvedValue({ transactions: [], errors: [] });
-    mockSetParams.mockClear();
     mockRouteParams = undefined;
     mockFocused = true;
     useActivityStore.setState({
@@ -286,6 +283,23 @@ describe('WalletScreen', () => {
     const tree = await mount(<WalletScreen />);
     expect(texts(tree)).not.toContain('Total · mainnets only');
     expect(byLabel(tree, 'Balance amount').props.children).toBe('3.000000');
+  });
+
+  // A failed chain's balance is unknown: never shown as zero.
+  it('a filter on a failed chain shows a dash in the hero, not zero', async () => {
+    setFilter('eip155:10');
+    const tree = await mount(<WalletScreen />);
+    expect(byLabel(tree, 'Balance amount').props.children).toBe('—');
+  });
+
+  it('the network sheet tile of a failed chain says it could not refresh', async () => {
+    const tree = await mount(<WalletScreen />);
+    const tile = byLabel(tree, 'Optimism');
+    const tileTexts = tile
+      .findAll((n) => typeof n.type === 'string' && typeof n.props.children === 'string')
+      .map((n) => String(n.props.children));
+    expect(tileTexts).toContain("Couldn't refresh");
+    expect(tileTexts.join(' ')).not.toMatch(/\bETH\b/);
   });
 
   it('the hero offers a retry when a shown chain failed', async () => {
@@ -517,6 +531,61 @@ describe('WalletScreen', () => {
       const tree = await mount(<WalletScreen />);
       await press(tree, 'Activity tab');
       expect(texts(tree)).toContain('Nothing here yet');
+      // Under All the copy does not speak of "this network".
+      expect(texts(tree)).toContain('No transactions yet.');
+      expect(texts(tree)).not.toContain('No transactions on this network.');
+    });
+
+    describe('history that did not load', () => {
+      function historyWithErrors(errors: string[], ...transactions: TransactionHistoryEntry[]) {
+        mockGetTransactionHistory.mockResolvedValue({ transactions, errors });
+      }
+
+      it('a filter on a chain whose history failed shows the failure, not an empty network', async () => {
+        historyWithErrors(['Base: timeout'], tx('0xeth', 1n, new Date()));
+        setFilter('eip155:8453');
+        const tree = await mount(<WalletScreen />);
+        await press(tree, 'Activity tab');
+
+        expect(texts(tree)).toContain("Couldn't load history for: Base");
+        expect(texts(tree)).not.toContain('No transactions on this network.');
+        expect(texts(tree)).not.toContain('Nothing here yet');
+      });
+
+      it('All names the chain that did not answer and still lists the others', async () => {
+        historyWithErrors(['Optimism: timeout'], tx('0xeth', 1n, new Date()));
+        const tree = await mount(<WalletScreen />);
+        await press(tree, 'Activity tab');
+
+        expect(texts(tree)).toContain("Couldn't load history for: Optimism");
+        expect(shownHashes(tree)).toEqual(['0xeth']);
+      });
+
+      it('All with nothing loaded says the other networks are empty', async () => {
+        historyWithErrors(['Optimism: timeout']);
+        const tree = await mount(<WalletScreen />);
+        await press(tree, 'Activity tab');
+
+        expect(texts(tree)).toContain("Couldn't load history for: Optimism");
+        expect(texts(tree)).toContain('No transactions on the other networks.');
+      });
+
+      it('an error that names no chain still shows a general line', async () => {
+        historyWithErrors(['explorer unavailable']);
+        const tree = await mount(<WalletScreen />);
+        await press(tree, 'Activity tab');
+
+        expect(texts(tree)).toContain("Couldn't load history for some networks");
+      });
+
+      it('a hidden testnet failure shows nothing', async () => {
+        historyWithErrors(['Sepolia: timeout']);
+        const tree = await mount(<WalletScreen />);
+        await press(tree, 'Activity tab');
+
+        expect(hasLabel(tree, 'History failed')).toBe(false);
+        expect(texts(tree)).toContain('No transactions yet.');
+      });
     });
 
     describe('pending poll', () => {
@@ -589,7 +658,7 @@ describe('WalletScreen', () => {
     });
 
     describe('landing after a send', () => {
-      it('opens Activity, loads the history and clears the parameter', async () => {
+      it('opens Activity and loads the history once per params object', async () => {
         mockRouteParams = { segment: 'activity' };
         const tree = await mount(<WalletScreen />);
 
@@ -597,26 +666,26 @@ describe('WalletScreen', () => {
           selected: true,
         });
         expect(mockGetTransactionHistory).toHaveBeenCalledTimes(1);
-        expect(mockSetParams).toHaveBeenCalledWith({ segment: undefined });
-      });
 
-      it('two sends in a row both open Activity and load the history', async () => {
-        const tree = await mount(<WalletScreen />);
-
-        // First send lands; the navigator hands over the parameter.
-        mockRouteParams = { segment: 'activity' };
+        // A re-render with the same params object is not a new landing.
+        await press(tree, 'Assets tab');
         await act(async () => {
           tree.update(<WalletScreen />);
         });
-        // The screen cleared it; the navigator re-renders with that.
-        await act(async () => {
-          tree.update(<WalletScreen />);
+        expect(byLabel(tree, 'Activity tab').props.accessibilityState).toEqual({
+          selected: false,
         });
         expect(mockGetTransactionHistory).toHaveBeenCalledTimes(1);
+      });
 
-        // The user goes back to Assets, then sends again.
+      // Same mounted screen, a new params object with the same value: what
+      // the real navigator hands over on a second send.
+      it('a second landing with the same value opens Activity again', async () => {
+        mockRouteParams = { segment: 'activity' };
+        const tree = await mount(<WalletScreen />);
         await press(tree, 'Assets tab');
-        mockRouteParams = { ...mockRouteParams, segment: 'activity' };
+
+        mockRouteParams = { segment: 'activity' };
         await act(async () => {
           tree.update(<WalletScreen />);
         });

@@ -43,7 +43,8 @@ import { usePalette } from '../../hooks/usePalette';
 import { usePendingPoll } from '../../hooks/usePendingPoll';
 import { useWallet } from '../../hooks/useWallet';
 import { olderTransactionsTarget } from '../../lib/chainExplorer';
-import { visibleChains } from '../../lib/chains';
+import { getChainByKey, visibleChains } from '../../lib/chains';
+import { historyFailures } from '../../lib/historyErrors';
 import { useActivityStore, useVisibleActivity } from '../../stores/activityStore';
 import { useNetworkStore, type PortfolioFilter } from '../../stores/networkStore';
 import type { UnlockedParamList } from '../../navigation/types';
@@ -72,6 +73,7 @@ function RecentActivityScreen() {
   const setPortfolioFilter = useNetworkStore((s) => s.setPortfolioFilter);
   const phase = useActivityStore((s) => s.phase);
   const error = useActivityStore((s) => s.error);
+  const historyErrors = useActivityStore((s) => s.errors);
   const fetchActivity = useActivityStore((s) => s.fetch);
   const visible = useVisibleActivity();
 
@@ -90,8 +92,16 @@ function RecentActivityScreen() {
   usePendingPoll(isFocused);
 
   const items = useMemo(
-    () => activityItems(phase, error, visible, new Date()),
-    [phase, error, visible],
+    () =>
+      activityItems({
+        phase,
+        error,
+        visible,
+        failures: historyFailures(historyErrors, showTestnets, portfolioFilter),
+        singleChain: getChainByKey(portfolioFilter) !== undefined,
+        now: new Date(),
+      }),
+    [phase, error, visible, historyErrors, showTestnets, portfolioFilter],
   );
   const chains = visibleChains(showTestnets);
   const chipWidth = (width - ROW_PADDING) / VISIBLE_CHIPS - CHIP_GAP;
