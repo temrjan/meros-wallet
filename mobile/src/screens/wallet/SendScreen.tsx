@@ -29,11 +29,13 @@
  * `balance.chains` so funds on one network (e.g. Sepolia) never mask an
  * empty balance on another.
  *
- * Initial chain: once `balance` is loaded, the screen checks the execution
- * chain a single time (see `pickInitialSendChain`). A funded, healthy chain
- * is kept; an empty or failed one is replaced by the visible healthy chain
- * holding the most ETH. Later balance refreshes never override the user's
- * pick in the "Send from" sheet.
+ * Initial chain: when the screen is opened from an asset row, the route's
+ * `chainId` becomes the execution chain and is kept, even when it holds
+ * nothing. Otherwise, once `balance` is loaded, the screen checks the
+ * execution chain a single time (see `pickInitialSendChain`). A funded,
+ * healthy chain is kept; an empty or failed one is replaced by the visible
+ * healthy chain holding the most ETH. Later balance refreshes never
+ * override the user's pick in the "Send from" sheet.
  *
  * The chosen chain crosses to `ConfirmSend` as a decimal string, so the
  * preview and the signature are built for exactly this chain.
@@ -42,7 +44,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { UnifiedBalance } from 'react-native-rustok-bridge';
 import { Button } from '../../components/Button';
@@ -52,13 +54,20 @@ import { NetworkBadge } from '../../components/NetworkBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { useNetwork } from '../../hooks/useNetwork';
 import { useWallet } from '../../hooks/useWallet';
-import { visibleChains } from '../../lib/chains';
+import { getChainById, visibleChains } from '../../lib/chains';
 import { formatWeiToEth, parseEthToWei } from '../../lib/ethAmount';
 import { useNetworkStore } from '../../stores/networkStore';
 import { typography } from '../../theme/tokens';
 import type { UnlockedParamList } from '../../navigation/types';
 
 type Nav = NativeStackNavigationProp<UnlockedParamList, 'Send'>;
+type SendRoute = RouteProp<UnlockedParamList, 'Send'>;
+
+/** A supported chain named by the route's decimal `chainId`, else `undefined`. */
+function routeChainId(raw: string | undefined): bigint | undefined {
+  if (raw === undefined || !/^[1-9]\d*$/.test(raw)) return undefined;
+  return getChainById(BigInt(raw))?.chainId;
+}
 
 // Canonical Ethereum address shape — 40 hex digits after `0x`. JS
 // validation is UX-only (immediate disabled-CTA feedback); Rust
@@ -129,6 +138,11 @@ function pickInitialSendChain(
 function SendScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<Nav>();
+  const route = useRoute<SendRoute>();
+  const chainFromRow = useMemo(
+    () => routeChainId(route.params?.chainId),
+    [route.params?.chainId],
+  );
   const { balance } = useWallet();
   const { executionChainId, setExecutionChainId } = useNetwork();
   const showTestnets = useNetworkStore((s) => s.showTestnets);
@@ -142,6 +156,14 @@ function SendScreen() {
   // One check per mount, on the first loaded balance: a later refresh must
   // not move the user off a chain they picked in the sheet.
   const initialChainChecked = useRef(false);
+  // A chain handed over by an asset row is the user's explicit pick: set it
+  // and mark the initial check done, so the automatic pick below never moves
+  // the form off it, not even off an empty chain.
+  useEffect(() => {
+    if (chainFromRow === undefined) return;
+    initialChainChecked.current = true;
+    setExecutionChainId(chainFromRow);
+  }, [chainFromRow, setExecutionChainId]);
   useEffect(() => {
     if (initialChainChecked.current || balance === undefined) return;
     initialChainChecked.current = true;

@@ -47,6 +47,7 @@ jest.mock('../../../components/Toast', () => ({
 }));
 
 const mockNavigate = jest.fn();
+const mockPopTo = jest.fn();
 const mockGoBack = jest.fn();
 const DEFAULT_ROUTE_PARAMS = {
   to: '0x97beed7ff45dfe2d5802686821a0196070cf1951',
@@ -57,6 +58,7 @@ let mockRouteParams = { ...DEFAULT_ROUTE_PARAMS };
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({
     navigate: mockNavigate,
+    popTo: mockPopTo,
     goBack: mockGoBack,
   }),
   useRoute: () => ({ params: mockRouteParams }),
@@ -159,6 +161,7 @@ describe('ConfirmSendScreen', () => {
   beforeEach(() => {
     mockedGetWalletHandle.mockReset();
     mockNavigate.mockReset();
+    mockPopTo.mockReset();
     mockGoBack.mockReset();
     mockedToast.success.mockReset();
     mockedToast.error.mockReset();
@@ -421,7 +424,7 @@ describe('ConfirmSendScreen', () => {
     },
   );
 
-  it('executes the operation and navigates to Activity on Confirm tap', async () => {
+  it('executes the operation and lands on the wallet Activity segment on Confirm tap', async () => {
     const { executeOperation, getOperationStatus } = mountWithBridge({});
     const tree = await mount();
     await act(async () => {
@@ -438,7 +441,11 @@ describe('ConfirmSendScreen', () => {
       },
     ]);
     expect(getOperationStatus).toHaveBeenCalledWith('0xoperationid');
-    expect(mockNavigate).toHaveBeenCalledWith('Tabs', { screen: 'Activity' });
+    expect(mockPopTo).toHaveBeenCalledWith('Tabs', {
+      screen: 'Wallet',
+      params: { segment: 'activity' },
+    });
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   it('a preview built for another chain than the route chain cannot be signed', async () => {
@@ -471,7 +478,7 @@ describe('ConfirmSendScreen', () => {
   it.each([
     ['Allow', ActionDto.Allow, 'Confirm send'],
     ['Warn', ActionDto.Warn, 'Send anyway'],
-  ])('verdict %s executes on the route chain and lands on Activity', async (_name, action, cta) => {
+  ])('verdict %s executes on the route chain and lands on the wallet Activity segment', async (_name, action, cta) => {
     mockRouteParams = { ...DEFAULT_ROUTE_PARAMS, chainId: '8453' };
     const { setChainId, executeOperation } = mountWithBridge({
       previewSend: jest.fn().mockResolvedValue(previewWith(action, 20, 8453n, 'Base')),
@@ -489,7 +496,11 @@ describe('ConfirmSendScreen', () => {
         data: '0x',
       },
     ]);
-    expect(mockNavigate).toHaveBeenCalledWith('Tabs', { screen: 'Activity' });
+    expect(mockPopTo).toHaveBeenCalledWith('Tabs', {
+      screen: 'Wallet',
+      params: { segment: 'activity' },
+    });
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   it('a failed status observed by polling never reaches the success path', async () => {
@@ -509,6 +520,7 @@ describe('ConfirmSendScreen', () => {
     expect(mockedToast.error).toHaveBeenCalledWith('transaction reverted on-chain');
     expect(mockedToast.success).not.toHaveBeenCalled();
     expect(mockNavigate).not.toHaveBeenCalled();
+    expect(mockPopTo).not.toHaveBeenCalled();
     // User stays on Confirm, button re-enabled for retry.
     expect(findByA11y(tree, 'Confirm send').props.disabled).toBe(false);
   });
@@ -532,10 +544,11 @@ describe('ConfirmSendScreen', () => {
     expect(mockedToast.error).toHaveBeenCalledWith('rpc down');
     expect(mockedToast.success).not.toHaveBeenCalled();
     expect(mockNavigate).not.toHaveBeenCalled();
+    expect(mockPopTo).not.toHaveBeenCalled();
     expect(findByA11y(tree, 'Confirm send').props.disabled).toBe(false);
   });
 
-  it('does not auto-open the external explorer on broadcast and navigates to Activity instead', async () => {
+  it('does not auto-open the external explorer on broadcast and lands on the wallet Activity segment instead', async () => {
     mountWithBridge({});
     const openSpy = jest
       .spyOn(Linking, 'openURL')
@@ -545,7 +558,11 @@ describe('ConfirmSendScreen', () => {
       findByA11y(tree, 'Confirm send').props.onPress();
     });
     expect(openSpy).not.toHaveBeenCalled();
-    expect(mockNavigate).toHaveBeenCalledWith('Tabs', { screen: 'Activity' });
+    expect(mockPopTo).toHaveBeenCalledWith('Tabs', {
+      screen: 'Wallet',
+      params: { segment: 'activity' },
+    });
+    expect(mockNavigate).not.toHaveBeenCalled();
     openSpy.mockRestore();
   });
 
@@ -561,6 +578,7 @@ describe('ConfirmSendScreen', () => {
     // can retry.
     expect(executeOperation).toHaveBeenCalledTimes(1);
     expect(mockNavigate).not.toHaveBeenCalled();
+    expect(mockPopTo).not.toHaveBeenCalled();
     // Confirm button is re-enabled for retry.
     expect(findByA11y(tree, 'Confirm send').props.disabled).toBe(false);
   });

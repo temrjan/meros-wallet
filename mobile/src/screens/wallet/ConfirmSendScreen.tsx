@@ -57,8 +57,8 @@
  *   params — the same chain the preview was checked against. The
  *   operation is journaled Rust-side before broadcast; after the hash
  *   is known the screen polls `getOperationStatus` a few times, then
- *   lands on the Activity tab where the merged history (journal +
- *   explorer) shows the entry as pending. The old `pendingTxCache`
+ *   lands on the wallet's Activity segment, where the merged history
+ *   (journal + explorer) shows the entry as pending. The old `pendingTxCache`
  *   write is gone from this screen — the journal covers it (the cache
  *   stays for the non-journaled `sendTransaction` path).
  *
@@ -78,10 +78,12 @@
  *   again for the same recipient and amount.
  *
  * - **Post-broadcast UX.** Toast with truncated tx hash and in-app
- *   handoff to the Activity tab (tapping a row in Activity opens the
- *   chain explorer on demand without yanking the user out of the wallet
- *   immediately on broadcast). `walletStore.refresh` runs detached so
- *   balance updates while we navigate to Activity.
+ *   handoff to the wallet's Activity segment (tapping a row there opens
+ *   the chain explorer on demand without yanking the user out of the
+ *   wallet immediately on broadcast). The handoff pops back to the
+ *   existing `Tabs` route, so the send screens leave the stack and Back
+ *   cannot return to a confirmed send. `walletStore.refresh` runs
+ *   detached so the balance updates while we navigate.
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -417,7 +419,7 @@ function ConfirmSendScreen() {
       const handle = getWalletHandle();
       // No abort/timeout here on purpose: the operation is journaled
       // before broadcast, so a slow network no longer risks a lost
-      // transaction — the Activity tab reflects the journal entry.
+      // transaction — the activity history reflects the journal entry.
       const op = await handle.executeOperation(chainId, [
         { to, valueWei: amountWei, data: '0x' },
       ]);
@@ -462,9 +464,15 @@ function ConfirmSendScreen() {
         op.txHash !== undefined ? truncateTxHash(op.txHash) : op.id.slice(0, 10);
       toast.success(`Sent ${hashShort}`);
       // Detached refresh — navigation happens immediately so the user
-      // lands on Activity without waiting for the balance round-trip.
+      // lands on the wallet's Activity segment without waiting for the
+      // balance round-trip. The segment loads the history itself.
+      //
+      // `popTo` goes back to the existing `Tabs` route and removes `Send`
+      // and this screen from the stack. A plain `navigate` would push a
+      // second `Tabs` on top, and Back would return to this screen with
+      // Confirm enabled again for an operation already sent.
       refresh().catch(() => undefined);
-      navigation.navigate('Tabs', { screen: 'Activity' });
+      navigation.popTo('Tabs', { screen: 'Wallet', params: { segment: 'activity' } });
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : 'Send failed';
       toast.error(message);

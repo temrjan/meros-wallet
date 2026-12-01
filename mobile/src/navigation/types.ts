@@ -11,8 +11,10 @@
 import type { NavigatorScreenParams } from '@react-navigation/native';
 
 // Bottom tabs visible to the unlocked user (Wallet / Activity / TxGuard / Settings).
+// `Wallet` takes an optional `segment`: a finished send lands on
+// `{ segment: 'activity' }`, which opens that segment and loads the history.
 export type TabsParamList = {
-  Wallet: undefined;
+  Wallet: { segment?: 'assets' | 'activity' } | undefined;
   Activity: undefined;
   TxGuard: undefined;
   Settings: NavigatorScreenParams<SettingsStackParamList>;
@@ -95,10 +97,17 @@ export type BackupPhraseStackParamList = {
 // trip the serializable-state warning); the preview and the signature are
 // both built for it. Both push above Tabs (no tab bar) for the same
 // full-screen-flow reason as Receive.
+//
+// `Send` takes an optional `chainId` (decimal string) when it is opened
+// from an asset row on the wallet home: the form then starts on that
+// chain, even an empty one, instead of picking a funded chain itself.
 export type UnlockedParamList = {
   Tabs: NavigatorScreenParams<TabsParamList>;
   Receive: undefined;
-  Send: undefined;
+  Send: { chainId?: string } | undefined;
   ConfirmSend: { to: string; amountWei: string; chainId: string };
+  // The full recent history (up to 20 entries per chain), opened from the
+  // wallet's Activity segment.
+  RecentActivity: undefined;
   BackupPhrase: NavigatorScreenParams<BackupPhraseStackParamList>;
 };

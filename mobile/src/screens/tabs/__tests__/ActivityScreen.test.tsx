@@ -35,10 +35,13 @@ let mockActivityState: {
 } = { phase: 'idle', entries: [], error: undefined };
 let mockWalletAddress: string | undefined;
 
+let mockFocused = true;
+let mockInFlight: { abort: jest.Mock } | undefined;
 jest.mock('@react-navigation/native', () => ({
   useFocusEffect: (cb: () => void | (() => void)) => {
     cb();
   },
+  useIsFocused: () => mockFocused,
 }));
 
 jest.mock('../../../stores/activityStore', () => ({
@@ -51,7 +54,7 @@ jest.mock('../../../stores/activityStore', () => ({
         fetch: mockFetch,
       }),
     {
-      getState: () => ({ inFlight: { abort: mockAbort } }),
+      getState: () => ({ inFlight: mockInFlight }),
     },
   ),
 }));
@@ -85,6 +88,8 @@ describe('ActivityScreen', () => {
   beforeEach(() => {
     mockFetch.mockClear();
     mockAbort.mockClear();
+    mockFocused = true;
+    mockInFlight = undefined;
     mockWalletRefresh.mockClear();
     mockTransactionRow.mockClear();
     mockActivityState = { phase: 'idle', entries: [], error: undefined };
@@ -219,5 +224,64 @@ describe('ActivityScreen', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  // The tab stays mounted while another tab is shown: without focus the
+  // pending poll must not run, and a tick never overlaps a fetch in flight.
+  describe('pending poll guards', () => {
+    const PENDING: Entry = {
+      txHash: '0xpending',
+      chainId: 11155111n,
+      chainName: 'Sepolia',
+      from: '0x6f7c8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f',
+      to: '0xaaaa1111bbbb2222cccc3333dddd4444eeee5555',
+      valueFormatted: '0.001 ETH',
+      timestamp: 1_700_000_000n,
+      timeAgo: 'Pending',
+      status: 'pending',
+    };
+
+    async function mountPending(): Promise<void> {
+      mockActivityState = { phase: 'loaded', entries: [PENDING], error: undefined };
+      const Screen = loadScreen();
+      await act(async () => {
+        renderer.create(<Screen />);
+      });
+      mockFetch.mockClear();
+    }
+
+    it('does not poll without focus', async () => {
+      jest.useFakeTimers();
+      try {
+        mockFocused = false;
+        await mountPending();
+        await act(async () => {
+          jest.advanceTimersByTime(15_000);
+        });
+        expect(mockFetch).not.toHaveBeenCalled();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('skips a tick while a fetch is in flight', async () => {
+      jest.useFakeTimers();
+      try {
+        mockInFlight = { abort: mockAbort };
+        await mountPending();
+        await act(async () => {
+          jest.advanceTimersByTime(5_000);
+        });
+        expect(mockFetch).not.toHaveBeenCalled();
+
+        mockInFlight = undefined;
+        await act(async () => {
+          jest.advanceTimersByTime(5_000);
+        });
+        expect(mockFetch).toHaveBeenCalledTimes(1);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
   });
 });
