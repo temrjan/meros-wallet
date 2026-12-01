@@ -22,7 +22,7 @@ pub struct WalletInfo {
 
 // ─── Chain metadata ─────────────────────────────────────────────
 
-/// Static chain metadata exported to mobile clients (`R-01`).
+/// Static chain metadata exported to mobile clients.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ChainInfoDto {
     /// EIP-155 chain ID.
@@ -56,7 +56,7 @@ pub struct UnifiedBalance {
     pub chains: Vec<ChainBalance>,
     /// Human-readable error summaries for chains that failed to query (non-fatal).
     pub errors: Vec<String>,
-    /// Chain IDs whose RPC endpoints all failed during this query (`R-01`).
+    /// Chain IDs whose RPC endpoints all failed during this query.
     pub failed_chain_ids: Vec<u64>,
 }
 
@@ -71,7 +71,7 @@ pub struct ChainBalance {
     pub balance_wei: String,
     /// Pre-formatted balance (e.g. `"1.234 ETH"`).
     pub balance_formatted: String,
-    /// Whether this chain is a testnet (`R-01`).
+    /// Whether this chain is a testnet.
     pub testnet: bool,
 }
 
