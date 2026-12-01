@@ -106,5 +106,8 @@ export type UnlockedParamList = {
   Receive: undefined;
   Send: { chainId?: string } | undefined;
   ConfirmSend: { to: string; amountWei: string; chainId: string };
+  // The full recent history (up to 20 entries per chain), opened from the
+  // wallet's Activity segment.
+  RecentActivity: undefined;
   BackupPhrase: NavigatorScreenParams<BackupPhraseStackParamList>;
 };

@@ -197,10 +197,6 @@ describe('WalletScreen', () => {
     setWallet(MIXED);
   });
 
-  afterEach(() => {
-    useActivityStore.setState({ fetch: realFetch });
-  });
-
   it('lists funded chains largest first, then failed chains, with zeros collapsed', async () => {
     const tree = await mount(<WalletScreen />);
     const rows = tree.root
@@ -504,6 +500,17 @@ describe('WalletScreen', () => {
       });
       expect(shownHashes(tree)).toEqual(['0xbase']);
       expect(mockGetTransactionHistory).toHaveBeenCalledTimes(1);
+    });
+
+    it('the Recent activity link opens the full history screen', async () => {
+      history(tx('0xa', 1n, new Date()));
+      const tree = await mount(<WalletScreen />);
+      expect(hasLabel(tree, 'Recent activity')).toBe(false);
+
+      await press(tree, 'Activity tab');
+      await press(tree, 'Recent activity');
+
+      expect(mockNavigate).toHaveBeenCalledWith('RecentActivity');
     });
 
     it('shows the empty state when no entry is visible', async () => {

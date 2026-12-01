@@ -34,6 +34,7 @@ import BackupPhraseNavigator from './BackupPhraseNavigator';
 import ReceiveScreen from '../screens/wallet/ReceiveScreen';
 import SendScreen from '../screens/wallet/SendScreen';
 import ConfirmSendScreen from '../screens/wallet/ConfirmSendScreen';
+import RecentActivityScreen from '../screens/wallet/RecentActivityScreen';
 import { useOnboardingStore } from '../stores/onboardingStore';
 import type { UnlockedParamList } from './types';
 
@@ -61,6 +62,7 @@ function UnlockedNavigator() {
         <Stack.Screen name="Receive" component={ReceiveScreen} />
         <Stack.Screen name="Send" component={SendScreen} />
         <Stack.Screen name="ConfirmSend" component={ConfirmSendScreen} />
+        <Stack.Screen name="RecentActivity" component={RecentActivityScreen} />
       </Stack.Group>
       <Stack.Group screenOptions={{ presentation: 'modal' }}>
         <Stack.Screen name="BackupPhrase" component={BackupPhraseNavigator} />
