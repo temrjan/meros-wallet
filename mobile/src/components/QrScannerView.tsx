@@ -1,12 +1,14 @@
 /**
  * QrScannerView — the JS side of the Android camera view that reads QR codes.
  *
- * The native view itself is not in the app yet. Until it is, the scan screen
- * must work without it, so nothing here touches the native component unless
+ * On Android the native view is `com.rustok.scanner.QrScannerViewManager`
+ * (CameraX preview, ZXing decoding). Where it is not registered — any other
+ * platform, or a build without it — the scan screen must still work, so
+ * nothing here touches the native component unless
  * `isQrScannerViewAvailable()` said it is registered: rendering an unknown
  * native component is what would break the screen.
  *
- * Contract the native view is expected to meet:
+ * Contract between this file and the native view:
  * - registered as `QrScannerView`;
  * - prop `torchEnabled: boolean` — flashlight on or off;
  * - direct event `onCodeScanned` with `{ value: string }` — the decoded
