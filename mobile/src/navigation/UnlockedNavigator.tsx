@@ -33,6 +33,7 @@ import TabsNavigator from './TabsNavigator';
 import BackupPhraseNavigator from './BackupPhraseNavigator';
 import ReceiveScreen from '../screens/wallet/ReceiveScreen';
 import SendScreen from '../screens/wallet/SendScreen';
+import ScanScreen from '../screens/wallet/ScanScreen';
 import ConfirmSendScreen from '../screens/wallet/ConfirmSendScreen';
 import RecentActivityScreen from '../screens/wallet/RecentActivityScreen';
 import { useOnboardingStore } from '../stores/onboardingStore';
@@ -61,6 +62,7 @@ function UnlockedNavigator() {
         <Stack.Screen name="Tabs" component={TabsNavigator} />
         <Stack.Screen name="Receive" component={ReceiveScreen} />
         <Stack.Screen name="Send" component={SendScreen} />
+        <Stack.Screen name="Scan" component={ScanScreen} />
         <Stack.Screen name="ConfirmSend" component={ConfirmSendScreen} />
         <Stack.Screen name="RecentActivity" component={RecentActivityScreen} />
       </Stack.Group>

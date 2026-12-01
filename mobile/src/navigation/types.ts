@@ -103,10 +103,22 @@ export type BackupPhraseStackParamList = {
 // `Send` takes an optional `chainId` (decimal string) when it is opened
 // from an asset row on the wallet home: the form then starts on that
 // chain, even an empty one, instead of picking a funded chain itself.
+//
+// `Send` also takes `scanned` from `Scan`: the recipient read from a QR code
+// or a pasted link, and the chain id the code named (decimal string), which
+// the form only reports and never selects. Each scan hands over a new object;
+// the form applies each object once.
+//
+// `Scan` is pushed above Tabs like Send. `from` says where it was opened:
+// from the wallet home a read address replaces `Scan` with a new `Send`;
+// from `Send` it goes back to that same `Send` with the new recipient.
+export type ScannedRecipient = { address: string; qrChainId?: string };
+
 export type UnlockedParamList = {
   Tabs: NavigatorScreenParams<TabsParamList>;
   Receive: undefined;
-  Send: { chainId?: string } | undefined;
+  Send: { chainId?: string; scanned?: ScannedRecipient } | undefined;
+  Scan: { from: 'wallet' | 'send' };
   ConfirmSend: { to: string; amountWei: string; chainId: string };
   // The full recent history (up to 20 entries per chain), opened from the
   // wallet's Activity segment.
