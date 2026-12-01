@@ -155,7 +155,7 @@ describe('walletStore', () => {
       expect(s.error).toBe('rpc 503');
     });
 
-    it('refresh is an alias for hydrate', async () => {
+    it('refresh outside the unlocked phase takes the cold hydrate path', async () => {
       mockHandle.hasWallet.mockResolvedValue(false);
       mockHandle.isWalletUnlocked.mockResolvedValue(false);
       const { useWalletStore } =
@@ -229,6 +229,113 @@ describe('walletStore', () => {
       expect(useWalletStore.getState().error).toBe(
         'Network too slow — pull to retry',
       );
+    });
+  });
+
+  // Refreshing an unlocked wallet must not blank the wallet screen: the
+  // phase never leaves 'unlocked' and the previous address / balance stay
+  // in the store until fresh data replaces them; a failure sets only
+  // `error`.
+  describe('refresh while unlocked (non-blinking)', () => {
+    const PRIOR_BALANCE = {
+      totalWei: '2000000000000000000',
+      approximateTotalFormatted: '~2 ETH',
+      chains: [],
+      errors: [],
+      failedChainIds: [],
+    };
+    const FRESH_BALANCE = {
+      totalWei: '3000000000000000000',
+      approximateTotalFormatted: '~3 ETH',
+      chains: [],
+      errors: [],
+      failedChainIds: [],
+    };
+
+    function unlockedStore() {
+      const { useWalletStore } =
+        require('../walletStore') as typeof import('../walletStore');
+      useWalletStore.setState({
+        phase: 'unlocked',
+        address: '0xdead',
+        balance: PRIOR_BALANCE,
+        error: 'stale error',
+      });
+      mockHandle.hasWallet.mockResolvedValue(true);
+      mockHandle.isWalletUnlocked.mockResolvedValue(true);
+      return useWalletStore;
+    }
+
+    it('keeps phase, address and balance while the fetch is in flight, then replaces them', async () => {
+      const useWalletStore = unlockedStore();
+      let resolveBalance: (b: typeof FRESH_BALANCE) => void = () => undefined;
+      mockHandle.getCurrentAddress.mockResolvedValue('0xdead');
+      mockHandle.getWalletBalance.mockReturnValue(
+        new Promise((resolve) => {
+          resolveBalance = resolve;
+        }),
+      );
+
+      const pending = useWalletStore.getState().refresh();
+      // Let the phase checks resolve so the store reaches the RPC wait.
+      for (
+        let i = 0;
+        i < 20 && mockHandle.getWalletBalance.mock.calls.length === 0;
+        i += 1
+      ) {
+        await Promise.resolve();
+      }
+      expect(mockHandle.getWalletBalance).toHaveBeenCalledTimes(1);
+      const during = useWalletStore.getState();
+      expect(during.phase).toBe('unlocked');
+      expect(during.address).toBe('0xdead');
+      expect(during.balance).toBe(PRIOR_BALANCE);
+
+      resolveBalance(FRESH_BALANCE);
+      await pending;
+      const after = useWalletStore.getState();
+      expect(after.phase).toBe('unlocked');
+      expect(after.balance).toEqual(FRESH_BALANCE);
+      expect(after.error).toBeUndefined();
+    });
+
+    it('balance fetch failure keeps phase unlocked and the prior balance', async () => {
+      const useWalletStore = unlockedStore();
+      mockHandle.getCurrentAddress.mockResolvedValue('0xdead');
+      mockHandle.getWalletBalance.mockRejectedValue(new Error('rpc 503'));
+
+      await useWalletStore.getState().refresh();
+
+      const s = useWalletStore.getState();
+      expect(s.phase).toBe('unlocked');
+      expect(s.address).toBe('0xdead');
+      expect(s.balance).toBe(PRIOR_BALANCE);
+      expect(s.error).toBe('rpc 503');
+    });
+
+    it('phase check failure keeps phase unlocked and the prior balance', async () => {
+      const useWalletStore = unlockedStore();
+      mockHandle.hasWallet.mockRejectedValue(new Error('bridge busy'));
+
+      await useWalletStore.getState().refresh();
+
+      const s = useWalletStore.getState();
+      expect(s.phase).toBe('unlocked');
+      expect(s.balance).toBe(PRIOR_BALANCE);
+      expect(s.error).toBe('bridge busy');
+    });
+
+    it('a wallet locked in the meantime still routes to locked and clears the fields', async () => {
+      const useWalletStore = unlockedStore();
+      mockHandle.isWalletUnlocked.mockResolvedValue(false);
+
+      await useWalletStore.getState().refresh();
+
+      const s = useWalletStore.getState();
+      expect(s.phase).toBe('locked');
+      expect(s.address).toBeUndefined();
+      expect(s.balance).toBeUndefined();
+      expect(s.error).toBeUndefined();
     });
   });
 });

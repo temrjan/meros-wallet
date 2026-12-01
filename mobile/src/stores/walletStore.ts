@@ -26,9 +26,15 @@
  * `error` set; outer failure leaves `phase: 'loading'` so the Splash
  * error path applies.
  *
- * `refresh()` is an alias for `hydrate()` in M4. Phase 5 may split
- * into a partial refresh (only address/balance, no phase change) once
- * the wallet UI surfaces a manual reload action.
+ * `refresh()` re-resolves the phase exactly like `hydrate()` (callers
+ * rely on it to route after lock, unlock and wipe). The one difference:
+ * when the store is already `'unlocked'` and the wallet is still
+ * unlocked, `refresh()` updates `address` / `balance` / `error` in
+ * place. The previous `address` and `balance` stay visible while the
+ * fetch runs, and a failed fetch sets only `error`, so a pull-to-refresh
+ * never blanks the wallet screen. From any other phase `refresh()` takes
+ * the cold path and clears the fields first, so data never leaks across
+ * phases.
  *
  * `_qaForcePhase` is a `__DEV__`-only QA escape hatch that lets QA
  * flip routing branches without going through real bridge state.
@@ -88,8 +94,11 @@ function isAbortError(e: unknown): boolean {
     || ('code' in e && e.code === 'ABORT_ERR');
 }
 
-export const useWalletStore = create<WalletState>((set) => {
-  const hydrate = async (): Promise<void> => {
+export const useWalletStore = create<WalletState>((set, get) => {
+  // `inPlace`: keep the current `address` / `balance` until fresh data
+  // arrives (an unlocked wallet being refreshed) instead of clearing them
+  // on the transition into 'unlocked' (cold start, unlock).
+  const load = async (inPlace: boolean): Promise<void> => {
     try {
       const handle = getWalletHandle();
       const [hasWallet, isUnlocked] = await Promise.all([
@@ -117,13 +126,16 @@ export const useWalletStore = create<WalletState>((set) => {
       // Phase resolved → flip to 'unlocked' immediately so the user
       // exits the Splash. Address/balance fetch follows in a nested
       // try/catch so an RPC failure does not bounce them back to the
-      // error screen.
-      set({
-        phase: 'unlocked',
-        address: undefined,
-        balance: undefined,
-        error: undefined,
-      });
+      // error screen. An in-place refresh is already 'unlocked' and keeps
+      // its fields.
+      if (!inPlace) {
+        set({
+          phase: 'unlocked',
+          address: undefined,
+          balance: undefined,
+          error: undefined,
+        });
+      }
       // Inner RPC fetch is timeout-guarded: a stalled provider must not
       // leave the pull-to-refresh spinner stuck forever (M2a smoke seam).
       // `AbortController` + manual `setTimeout` rather than the newer
@@ -143,7 +155,7 @@ export const useWalletStore = create<WalletState>((set) => {
           handle.getCurrentAddress({ signal: controller.signal }),
           handle.getWalletBalance({ signal: controller.signal }),
         ]);
-        set({ address, balance });
+        set({ address, balance, error: undefined });
       } catch (e: unknown) {
         const message = isAbortError(e)
           ? 'Network too slow — pull to retry'
@@ -154,7 +166,9 @@ export const useWalletStore = create<WalletState>((set) => {
       }
     } catch (e: unknown) {
       // Phase determination failed (handle init or hasWallet/isUnlocked
-      // throw). Stay on 'loading' so SplashScreen shows the error UI.
+      // throw). The phase is left as it was: on cold start it stays
+      // 'loading' so SplashScreen shows the error UI; on an in-place
+      // refresh it stays 'unlocked' with the previous balance.
       set({ error: userFacingError(e) });
     }
   };
@@ -164,8 +178,8 @@ export const useWalletStore = create<WalletState>((set) => {
     address: undefined,
     balance: undefined,
     error: undefined,
-    hydrate,
-    refresh: hydrate,
+    hydrate: () => load(false),
+    refresh: () => load(get().phase === 'unlocked'),
     _qaForcePhase: (phase) => {
       // M4.4 prod-strip: body gated на __DEV__. Metro emits the constant
       // `false` для release builds → the `set(...)` becomes dead code →
