@@ -25,10 +25,15 @@ import { Input } from '../../components/Input';
 import { PageHeader } from '../../components/PageHeader';
 import { Spinner } from '../../components/Spinner';
 import { toast } from '../../components/Toast';
-
-const ADDRESS_REGEX = /^0x[0-9a-fA-F]{40}$/;
+import { checkAddress, type AddressCheck } from '../../lib/address';
 
 type Mode = 'form' | 'result';
+
+/** Error under the To field for a non-empty value that is not a usable address. */
+const ADDRESS_ERROR: Record<Exclude<AddressCheck, 'valid'>, string> = {
+  malformed: 'Invalid Ethereum address',
+  bad_checksum: 'Address checksum does not match — check it for a typo',
+};
 
 function verdictHeadline(action: ActionDto): string {
   switch (action) {
@@ -116,7 +121,10 @@ function TxGuardScreen() {
   const [verdict, setVerdict] = useState<VerdictDto | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const toValid = useMemo(() => ADDRESS_REGEX.test(to.trim()), [to]);
+  // `0x` + 40 hex digits, and the EIP-55 checksum for mixed-case digits —
+  // the rule Rust `parse_address` applies in `analyzeTransaction`.
+  const toCheck = useMemo(() => checkAddress(to.trim()), [to]);
+  const toValid = toCheck === 'valid';
 
   const handleAnalyze = useCallback(async () => {
     if (!toValid || loading) return;
@@ -296,7 +304,7 @@ function TxGuardScreen() {
             autoCapitalize="none"
             autoCorrect={false}
             error={
-              to.length > 0 && !toValid ? 'Invalid Ethereum address' : undefined
+              to.length > 0 && toCheck !== 'valid' ? ADDRESS_ERROR[toCheck] : undefined
             }
           />
 

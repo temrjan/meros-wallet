@@ -69,8 +69,9 @@ export type VerdictDto = {
   description: string;
 };
 
-// Mirrors `enum SendErrorKind` / `enum RpcErrorKind` from the generated
-// bindings (`packages/.../src/generated/rustok_mobile_bindings.ts`). Numeric
+// Mirrors `enum SendErrorKind` / `enum RpcErrorKind` / `enum EncodingErrorKind`
+// from the generated bindings
+// (`packages/.../src/generated/rustok_mobile_bindings.ts`). Numeric
 // enums, declaration order matches `crates/rustok-mobile-bindings/src/error.rs`.
 // A txguard block is not a `SendErrorKind`: it is its own variant,
 // `BindingsError.Blocked`, carrying the verdict's risk score and reason.
@@ -84,6 +85,14 @@ export enum RpcErrorKind {
   GasEstimate,
   Nonce,
   Decode,
+}
+
+export enum EncodingErrorKind {
+  Address,
+  Amount,
+  Calldata,
+  HashHex,
+  Hex,
 }
 
 // Mirrors the generated `BindingsError` (`rustok_mobile_bindings.ts:1736`,
@@ -117,10 +126,19 @@ class RpcError_ extends Error {
   }
 }
 
+class EncodingError_ extends Error {
+  readonly inner: Readonly<{ kind: EncodingErrorKind }>;
+  constructor(inner: { kind: EncodingErrorKind }) {
+    super('BindingsError.Encoding');
+    this.inner = Object.freeze(inner);
+  }
+}
+
 export const BindingsError = Object.freeze({
   Send: SendError_,
   Blocked: BlockedError_,
   Rpc: RpcError_,
+  Encoding: EncodingError_,
 });
 
 export class WalletHandle {

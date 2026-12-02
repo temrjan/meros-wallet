@@ -64,6 +64,7 @@ import { ScanIcon } from '../../components/ScanIcon';
 import { usePalette } from '../../hooks/usePalette';
 import { useNetwork } from '../../hooks/useNetwork';
 import { useWallet } from '../../hooks/useWallet';
+import { checkAddress, type AddressCheck } from '../../lib/address';
 import { getChainById, visibleChains } from '../../lib/chains';
 import { formatWeiToEth, parseEthToWei } from '../../lib/ethAmount';
 import { useNetworkStore } from '../../stores/networkStore';
@@ -79,14 +80,14 @@ function routeChainId(raw: string | undefined): bigint | undefined {
   return getChainById(BigInt(raw))?.chainId;
 }
 
-// Canonical Ethereum address shape — 40 hex digits after `0x`. JS
-// validation is UX-only (immediate disabled-CTA feedback); Rust
-// `parse_address` is the source of truth. The regex deliberately
-// accepts any mixed-case combination — EIP-55 checksum validation
-// lives on the Rust side and will surface as a generic error on the
-// Confirm screen if the user pastes a checksum-invalid mixed-case
-// address. Acceptable trade-off (no ethers / viem dep just for this).
-const ADDRESS_REGEX = /^0x[0-9a-fA-F]{40}$/;
+// Recipient check: `0x` + 40 hex digits, and for digits in mixed case the
+// EIP-55 checksum (`checkAddress`). It runs on every edit so a mistyped
+// address disables Review with a hint under the field. Rust `parse_address`
+// applies the same rule in `previewSend` and stays the source of truth.
+const RECIPIENT_ERROR: Record<Exclude<AddressCheck, 'valid'>, string> = {
+  malformed: 'Invalid Ethereum address',
+  bad_checksum: 'Address checksum does not match — check it for a typo',
+};
 
 // Strip the trailing `' ETH'` suffix from `formatWeiToEth` for use as
 // the bare numeric input value.
@@ -265,7 +266,10 @@ function SendScreen() {
   const amountWei = useMemo<bigint | null>(() => parseEthToWei(amount), [amount]);
 
   const trimmedRecipient = recipient.trim();
-  const addressValid = ADDRESS_REGEX.test(trimmedRecipient);
+  const addressCheck = useMemo(() => checkAddress(trimmedRecipient), [trimmedRecipient]);
+  const addressValid = addressCheck === 'valid';
+  const addressError =
+    trimmedRecipient === '' || addressCheck === 'valid' ? null : RECIPIENT_ERROR[addressCheck];
   const amountValid = amountWei !== null;
   const insufficientFunds =
     amountValid && balanceWei !== null && amountWei > balanceWei;
@@ -335,6 +339,15 @@ function SendScreen() {
               <ScanIcon color={p.ink.primary} size={22} />
             </Pressable>
           </View>
+          {addressError !== null && (
+            <Text
+              accessibilityLabel="Recipient address error"
+              accessibilityLiveRegion="polite"
+              className="text-semantic-danger text-xs mt-2"
+            >
+              {addressError}
+            </Text>
+          )}
           {chainNotice !== null && (
             <Text
               accessibilityLiveRegion="polite"

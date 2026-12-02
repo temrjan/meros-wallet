@@ -28,6 +28,7 @@ import { Linking } from 'react-native';
 import {
   ActionDto,
   BindingsError,
+  EncodingErrorKind,
   RpcErrorKind,
   SendErrorKind,
 } from 'react-native-rustok-bridge';
@@ -306,6 +307,21 @@ describe('ConfirmSendScreen', () => {
     });
     const tree = await mount();
     expect(errorText(tree)).toContain('send/routing');
+  });
+
+  // Rust refuses the recipient, for example a mixed-case address whose
+  // EIP-55 checksum does not match: a readable message, not the raw name.
+  it('renders a readable message when Rust refuses the recipient address', async () => {
+    mountWithBridge({
+      previewSend: jest
+        .fn()
+        .mockRejectedValue(new BindingsError.Encoding({ kind: EncodingErrorKind.Address })),
+    });
+    const tree = await mount();
+    const text = errorText(tree);
+    expect(text).not.toContain('BindingsError');
+    expect(text).toContain('recipient address is not valid');
+    expect(text).toContain('encoding/address');
   });
 
   it('keeps the message of a plain non-bridge error', async () => {
