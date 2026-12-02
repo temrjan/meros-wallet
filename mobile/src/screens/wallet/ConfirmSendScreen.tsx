@@ -96,6 +96,7 @@ import { useShallow } from 'zustand/react/shallow';
 import {
   ActionDto,
   BindingsError,
+  EncodingErrorKind,
   RpcErrorKind,
   SendErrorKind,
   type FindingDto,
@@ -171,6 +172,12 @@ function previewErrorMessage(e: unknown): string {
       case RpcErrorKind.Decode:
         return 'The network returned a response we could not read. (rpc/decode)';
     }
+  }
+
+  // The Send form checks the recipient (EIP-55 included) before this screen
+  // opens; this covers a recipient that reaches Rust some other way.
+  if (e instanceof BindingsError.Encoding && e.inner.kind === EncodingErrorKind.Address) {
+    return 'The recipient address is not valid. Go back and check it. (encoding/address)';
   }
 
   return e instanceof Error ? e.message : 'Could not load preview';

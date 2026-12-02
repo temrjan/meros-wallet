@@ -681,19 +681,42 @@ impl DelegationStatusDto {
 
 // ─── Hex / decimal helpers ──────────────────────────────────────
 
-/// Parse a `0x`-prefixed hex address to `alloy_primitives::Address`.
+/// Parse a hex address (40 hex digits, `0x` prefix optional) to
+/// `alloy_primitives::Address`.
+///
+/// Digits all in lower case or all in upper case are accepted as written.
+/// Digits in mixed case must be exactly the [EIP-55] checksum of the
+/// address, so a mistyped letter case is refused instead of silently
+/// naming another account.
+///
+/// [EIP-55]: https://eips.ethereum.org/EIPS/eip-55
 ///
 /// # Errors
 ///
 /// [`BindingsError::Encoding`] with [`EncodingErrorKind::Address`] on
-/// malformed input. Source error is logged Rust-side via `tracing`.
+/// malformed input or on a mixed-case input whose checksum does not match.
+/// The cause is logged Rust-side via `tracing`.
 pub fn parse_address(s: &str) -> Result<Address, BindingsError> {
-    s.parse::<Address>().map_err(|e| {
+    let address = s.parse::<Address>().map_err(|e| {
         tracing::error!(error = ?e, input_len = s.len(), "parse_address failed");
         BindingsError::Encoding {
             kind: EncodingErrorKind::Address,
         }
-    })
+    })?;
+    // The parse above accepted `s`, so `digits` is exactly 40 hex digits.
+    let digits = s.strip_prefix("0x").unwrap_or(s);
+    let mixed_case = digits.bytes().any(|b| b.is_ascii_lowercase())
+        && digits.bytes().any(|b| b.is_ascii_uppercase());
+    if mixed_case && address.to_checksum_buffer(None).as_str()[2..] != *digits {
+        tracing::error!(
+            input_len = s.len(),
+            "parse_address failed: mixed-case address does not match its EIP-55 checksum"
+        );
+        return Err(BindingsError::Encoding {
+            kind: EncodingErrorKind::Address,
+        });
+    }
+    Ok(address)
 }
 
 /// Parse a decimal-string `U256`.

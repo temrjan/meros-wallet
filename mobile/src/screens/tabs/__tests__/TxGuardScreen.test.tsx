@@ -94,6 +94,28 @@ describe('TxGuardScreen', () => {
     );
   });
 
+  // EIP-55: a mixed-case address must match its checksum. The broken one is a
+  // specification test case with its first letter's case swapped.
+  it('refuses a mixed-case address whose checksum does not match, and never analyzes it', async () => {
+    const tree = await mount();
+    await changeText(tree, 'Recipient address', '0x5AAeb6053F3E94C9b9A09f33669435E7Ef1BeAed');
+    expect(findByA11y(tree, 'Recipient address').props.error).toBe(
+      'Address checksum does not match — check it for a typo',
+    );
+    expect(findByA11y(tree, 'Analyze transaction').props.disabled).toBe(true);
+    await press(tree, 'Analyze transaction');
+    expect(mockedAnalyzeTransaction).not.toHaveBeenCalled();
+  });
+
+  it('analyzes a checksummed mixed-case address', async () => {
+    const tree = await mount();
+    const to = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
+    await changeText(tree, 'Recipient address', to);
+    expect(findByA11y(tree, 'Recipient address').props.error).toBeUndefined();
+    await press(tree, 'Analyze transaction');
+    expect(mockedAnalyzeTransaction).toHaveBeenCalledWith(to, '0x', '0');
+  });
+
   it('calls analyzeTransaction and shows result on success', async () => {
     const tree = await mount();
     const to = '0x97beed7ff45dfe2d5802686821a0196070cf1951';

@@ -61,8 +61,11 @@ import { useWalletStore } from '../../stores/walletStore';
 import { useNetworkStore } from '../../stores/networkStore';
 import type { UnlockedParamList } from '../types';
 
-const ADDR_1 = '0x9f2A44d1c3B5e6F7a8b9C0d1E2f3a4B5c6D7b0c2';
+/** EIP-55 specification test case (checksummed mixed case). */
+const ADDR_1 = '0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359';
 const ADDR_2 = '0x2222222222222222222222222222222222222222';
+/** ADDR_1 with its first letter's case swapped: the checksum no longer matches. */
+const ADDR_1_BROKEN = '0xFB6916095ca1df60bB79Ce92cE3Ea74c37c5d359';
 const ONE_ETH = '1000000000000000000';
 
 /** Ethereum funded, so the send form keeps `1n` on its own. */
@@ -383,6 +386,23 @@ describe('scan from the recipient field of Send', () => {
     expect(fieldValue(tree, 'Recipient address')).toBe(ADDR_1);
     expect(onStateChange).toHaveBeenCalledTimes(1);
     expect(onUnhandledAction).not.toHaveBeenCalled();
+  });
+
+  // The scanner passes a mixed-case address through as written; the recipient
+  // field checks its EIP-55 checksum like typed text.
+  it('a scanned address with a broken checksum fills the field, shows the hint, and keeps Review disabled', async () => {
+    const { tree, ref } = await mountApp();
+    await openSendThenScan(tree, ref);
+
+    await cameraReads(`ethereum:${ADDR_1_BROKEN}`);
+
+    expect(routeNames(ref)).toEqual(['Tabs', 'Send']);
+    expect(fieldValue(tree, 'Recipient address')).toBe(ADDR_1_BROKEN);
+    expect(screenText(tree)).toContain('Address checksum does not match — check it for a typo');
+    const primaryButton = tree.root.findAll(
+      n => n.props.accessibilityLabel === 'Review transaction' && typeof n.props.onPress === 'function',
+    )[0];
+    expect(primaryButton?.props.disabled).toBe(true);
   });
 });
 

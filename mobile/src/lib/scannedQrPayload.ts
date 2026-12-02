@@ -18,8 +18,10 @@
  * The chain id is reported, not applied: the send form keeps its own
  * network and only tells the owner when the code names another one.
  *
- * Mixed-case addresses are passed through as written; they go into the same
- * recipient field as typed text and meet the same check there.
+ * Mixed-case addresses are passed through as written, and their EIP-55
+ * checksum is not checked here: they go into the same recipient field as
+ * typed text and meet the same check there (`checkAddress`), where a
+ * checksum that does not match shows a hint and keeps Review disabled.
  */
 
 /**
