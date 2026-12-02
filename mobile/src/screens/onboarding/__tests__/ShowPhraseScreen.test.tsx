@@ -127,7 +127,9 @@ jest.mock('react-native-mmkv', () => ({
 const mockRetrieveUnlockSecret = jest.fn();
 const mockWipeUnlockSecret = jest.fn();
 jest.mock('../../../lib/unlockSecret', () => ({
-  retrieveUnlockSecret: (...args: unknown[]) => mockRetrieveUnlockSecret(...args),
+  // The screen reads through the biometric-only accessor; the double keeps
+  // its old name so every expectation below is unchanged.
+  retrieveBiometricUnlockSecret: (...args: unknown[]) => mockRetrieveUnlockSecret(...args),
   wipeUnlockSecret: (...args: unknown[]) => mockWipeUnlockSecret(...args),
 }));
 

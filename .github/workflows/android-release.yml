@@ -118,6 +118,23 @@ jobs:
         if: always()
         run: df -h /
 
+      # The QR scanner uses CameraX + ZXing on purpose: no Google ML Kit, Play
+      # services or Firebase may reach the app. The report must be real (it
+      # must list the scanner's own libraries) before its silence counts.
+      - name: Reject Google ML Kit, Play services and Firebase in releaseRuntimeClasspath
+        working-directory: mobile/android
+        run: |
+          ./gradlew :app:dependencies --configuration releaseRuntimeClasspath --no-daemon -q > release-runtime-classpath.txt
+          if ! grep -q 'androidx.camera:camera-core' release-runtime-classpath.txt; then
+            echo "::error::Dependency report does not list androidx.camera:camera-core; it cannot be trusted"
+            exit 1
+          fi
+          if grep -nE 'com\.google\.(mlkit|android\.gms|firebase):' release-runtime-classpath.txt; then
+            echo "::error::releaseRuntimeClasspath contains com.google.mlkit, com.google.android.gms or com.google.firebase"
+            exit 1
+          fi
+          echo "releaseRuntimeClasspath: no com.google.mlkit, com.google.android.gms or com.google.firebase"
+
       - name: Verify APK ABI contents, permissions, and 16 KB alignment
         run: |
           APK="mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk"
@@ -141,3 +158,15 @@ jobs:
             exit 1
           fi
           "$ZIPALIGN" -c -P 16 4 "$APK"
+          # Type descriptors in the dex files: the scanner's ZXing must be
+          # there (the search sees classes), Google SDK types must not.
+          DEX="$RUNNER_TEMP/classes.dex.all"
+          unzip -p "$APK" 'classes*.dex' > "$DEX"
+          if ! grep -aq 'Lcom/google/zxing/' "$DEX"; then
+            echo "::error::No ZXing classes found in the APK dex files; the class check cannot be trusted"
+            exit 1
+          fi
+          if grep -aoE 'Lcom/google/(mlkit|android/gms|firebase)/' "$DEX" | sort -u | grep .; then
+            echo "::error::APK contains com.google.mlkit, com.google.android.gms or com.google.firebase classes"
+            exit 1
+          fi

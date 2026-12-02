@@ -3,7 +3,7 @@
  *
  * Returns the {light, dark} variant of a `shadow` token for native-API
  * style consumers (`style={...}` — RN ignores Tailwind shadow utilities,
- * so there is no className path). Mirrors ActionRow.tsx 'system' →
+ * so there is no className path). Mirrors usePalette.ts 'system' →
  * 'light' | 'dark' resolution: honors an explicit `themeStore.mode`,
  * else defers to OS via `useColorScheme()` (reactive — re-renders on
  * OS theme switch).

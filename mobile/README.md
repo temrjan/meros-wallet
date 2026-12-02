@@ -26,8 +26,8 @@ mobile/
     ├── stores/                Zustand 5 + MMKV state stores
     ├── hooks/                 Selector hooks (useWallet, useNetwork, useTheme, useUI)
     ├── lib/                   Bridge singleton, explorers, formatting, PIN + Keychain crypto
-    ├── navigation/            AppShell + Onboarding / Locked / Tabs stacks
-    └── screens/               Splash, Onboarding, UnlockPin, Wallet, Activity, TxGuard, Settings
+    ├── navigation/            AppShell + Onboarding / Locked / Unlocked stacks; Tabs (Wallet, Settings) with a custom dock
+    └── screens/               Splash, Onboarding, UnlockPin, Wallet, Send / Receive / Scan, Settings, Transaction Inspector
 ```
 
 ## Run on Android (development)
@@ -79,7 +79,7 @@ The app has 4 lifecycle phases (`loading | no_wallet | locked | unlocked`) drive
 
 ## Onboarding & PIN security model
 
-- **Create wallet:** Welcome → KeepItSafe → CreatePin (Argon2id PHC hash) → ConfirmPin (encrypts random 256-bit unlock secret under PIN-derived `XChaCha20-Poly1305` + `Argon2id` KEK in MMKV, creates Rust keystore, hydrates wallet) → ShowPhrase → Quiz → Tabs.
+- **Create wallet:** Welcome → CreatePin (Argon2id PHC hash) → ConfirmPin (seals a random 256-bit unlock secret under a PIN-derived `Argon2id` key with `XChaCha20-Poly1305` and stores that record in the Keychain under its own service, creates the Rust keystore, hydrates the wallet) → Tabs, with the backup modal (KeepItSafe → ShowPhrase → Quiz) opened over them; `Skip for now` defers the backup until the phrase is shown.
 - **Import wallet:** Welcome → ImportPhrase (BIP-39 validation + Rust `importWalletFromMnemonic`) → CreatePin → ConfirmPin → Tabs.
 - **Cold-restart unlock:** UnlockPinScreen decrypts the 256-bit unlock secret directly from the user's PIN (single prompt, no secondary OS dialog) or optionally via user-enabled hardware biometrics (`Keychain`), with a persistent stepped lockout ladder in MMKV.
 - **Mid-onboarding crash recovery:** if the app terminates before the recovery phrase quiz completes, `<HomeBanner>` surfaces a `BackupPhrase` flow on next unlock.
@@ -89,7 +89,7 @@ The app has 4 lifecycle phases (`loading | no_wallet | locked | unlocked`) drive
 `packages/react-native-rustok-bridge` exports `WalletHandle` (`crates/rustok-mobile-bindings`), wired via `src/lib/walletHandle.ts`:
 
 - Lifecycle & balance: `hasWallet`, `isWalletUnlocked`, `createWalletWithMnemonic`, `importWalletFromMnemonic`, `revealMnemonicForOnboarding`, `unlockWallet`, `lockWallet`, `getCurrentAddress`, `getWalletBalance`, `getWalletQrSvg`
-- Chain & routing: `getChainId`, `setChainId`, `getPrimaryChainId`, `setProxyEnabled` (6 active networks: Ethereum, Arbitrum One, Base, Optimism, zkSync Era, Sepolia)
+- Chain & routing: `getChainId`, `setChainId`, `getPrimaryChainId`, `setProxyEnabled` (7 networks: Ethereum, Arbitrum One, Base, Optimism, zkSync Era, and the Sepolia and Arbitrum Sepolia testnets)
 - Transactions & security: `previewSend`, `executeOperation` (SQLite-journaled EIP-2718 signing + RPC failover), `getOperationStatus`, `getTransactionHistory`, `analyzeTransaction`, EIP-7702 smart-account delegation helpers
 
 ## References

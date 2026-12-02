@@ -39,6 +39,14 @@
  *
  * The chosen chain crosses to `ConfirmSend` as a decimal string, so the
  * preview and the signature are built for exactly this chain.
+ *
+ * Scanning: the icon in the recipient field opens `Scan`, which comes back
+ * to this same screen with `scanned` params. Each scanned object fills the
+ * recipient once; the amount and the chain stay as they are. When the code
+ * named another chain than the one selected, a notice under the recipient
+ * says so — the chain is never switched for the owner. The notice follows
+ * the selected chain (it goes away once they match) and is dropped when the
+ * owner edits the recipient by hand.
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -52,6 +60,8 @@ import { Modal } from '../../components/Modal';
 import { ChainLogo } from '../../components/ChainLogo';
 import { NetworkBadge } from '../../components/NetworkBadge';
 import { PageHeader } from '../../components/PageHeader';
+import { ScanIcon } from '../../components/ScanIcon';
+import { usePalette } from '../../hooks/usePalette';
 import { useNetwork } from '../../hooks/useNetwork';
 import { useWallet } from '../../hooks/useWallet';
 import { getChainById, visibleChains } from '../../lib/chains';
@@ -82,6 +92,38 @@ const ADDRESS_REGEX = /^0x[0-9a-fA-F]{40}$/;
 // the bare numeric input value.
 function strippedAmount(weiDec: string): string {
   return formatWeiToEth(weiDec).replace(' ETH', '');
+}
+
+/** A route's decimal chain id as a bigint; anything else → `undefined`. */
+function decimalChainId(raw: string | undefined): bigint | undefined {
+  if (raw === undefined || !/^\d+$/.test(raw)) return undefined;
+  return BigInt(raw);
+}
+
+/**
+ * Digits of an unknown chain id the notice shows before cutting it with "…".
+ * 16 digits hold every chain id wallets accept (the largest safe one,
+ * 4503599627370476, has 16); a code can carry far more, and the notice
+ * must not grow with it.
+ */
+const NOTICE_CHAIN_ID_DIGITS = 16;
+
+/**
+ * The notice shown when a scanned code named a chain other than the selected
+ * one; `null` when there is nothing to say.
+ */
+function qrChainNotice(qrChainId: bigint | undefined, selected: bigint): string | null {
+  if (qrChainId === undefined || qrChainId === selected) return null;
+  const chain = getChainById(qrChainId);
+  if (chain !== undefined) {
+    return `QR specifies ${chain.name}; verify selected network before sending`;
+  }
+  const digits = qrChainId.toString();
+  const shown =
+    digits.length > NOTICE_CHAIN_ID_DIGITS
+      ? `${digits.slice(0, NOTICE_CHAIN_ID_DIGITS)}…`
+      : digits;
+  return `QR specifies a network Rustok does not support (chain ID ${shown}); verify selected network before sending`;
 }
 
 /** Ethereum mainnet: the fallback when no visible chain is healthy. */
@@ -150,8 +192,27 @@ function SendScreen() {
   const [amount, setAmount] = useState('');
   const [maxApplied, setMaxApplied] = useState(false);
   const [selectorOpen, setSelectorOpen] = useState(false);
+  /** Chain id named by the last scanned code; reported, never selected. */
+  const [qrChainId, setQrChainId] = useState<bigint | undefined>(undefined);
+  const p = usePalette();
 
   const activeChainId = executionChainId;
+
+  // Each scan hands over a new `scanned` object (merged into this route's
+  // params by `Scan`); apply each object once. Only the recipient is taken.
+  const scanned = route.params?.scanned;
+  useEffect(() => {
+    if (scanned === undefined) return;
+    setRecipient(scanned.address);
+    setQrChainId(decimalChainId(scanned.qrChainId));
+  }, [scanned]);
+
+  const handleRecipientChange = useCallback((value: string) => {
+    setRecipient(value);
+    setQrChainId(undefined);
+  }, []);
+
+  const chainNotice = qrChainNotice(qrChainId, activeChainId);
 
   // One check per mount, on the first loaded balance: a later refresh must
   // not move the user off a chain they picked in the sheet.
@@ -252,17 +313,36 @@ function SendScreen() {
           <Text className="text-ink-muted text-xs uppercase tracking-wide mb-1">
             Recipient
           </Text>
-          <TextInput
-            value={recipient}
-            onChangeText={setRecipient}
-            placeholder="0x..."
-            placeholderTextColor="#8A8CAC"
-            autoCapitalize="none"
-            autoCorrect={false}
-            spellCheck={false}
-            className="bg-canvas border border-ink-muted rounded-xl px-4 py-3 text-ink-primary font-mono"
-            accessibilityLabel="Recipient address"
-          />
+          <View className="flex-row items-center bg-canvas border border-ink-muted rounded-xl pl-4 pr-1">
+            <TextInput
+              value={recipient}
+              onChangeText={handleRecipientChange}
+              placeholder="0x..."
+              placeholderTextColor="#8A8CAC"
+              autoCapitalize="none"
+              autoCorrect={false}
+              spellCheck={false}
+              className="flex-1 py-3 text-ink-primary font-mono"
+              accessibilityLabel="Recipient address"
+            />
+            <Pressable
+              onPress={() => navigation.navigate('Scan', { from: 'send' })}
+              accessibilityRole="button"
+              accessibilityLabel="Scan recipient QR code"
+              hitSlop={8}
+              className="p-2.5"
+            >
+              <ScanIcon color={p.ink.primary} size={22} />
+            </Pressable>
+          </View>
+          {chainNotice !== null && (
+            <Text
+              accessibilityLiveRegion="polite"
+              className="text-ink-muted text-xs mt-2"
+            >
+              {chainNotice}
+            </Text>
+          )}
         </View>
 
         <View className="mx-6 mt-6">

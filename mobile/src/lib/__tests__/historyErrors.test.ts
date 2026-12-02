@@ -45,6 +45,12 @@ describe('historyErrors', () => {
     expect(ids([OPTIMISM_DOWN], false, 'eip155:8453')).toEqual([]);
   });
 
+  it('a failure of another chain is not shown under a single-chain filter', () => {
+    // Base is a visible mainnet: without the filter its failure is shown.
+    expect(ids(['Base: timeout'], false, 'all')).toEqual([8453n]);
+    expect(historyFailures(['Base: timeout'], false, 'eip155:1').chains).toEqual([]);
+  });
+
   it('a hidden testnet failure is not shown', () => {
     expect(historyFailures([SEPOLIA_DOWN], false, 'all')).toEqual({ chains: [], unknown: false });
     expect(historyFailureText(historyFailures([SEPOLIA_DOWN], false, 'all'))).toBeUndefined();

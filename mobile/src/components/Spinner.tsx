@@ -3,7 +3,7 @@
  *
  * Thin wrapper around <ActivityIndicator>. Default color is the
  * effective theme's `accent.periwinkle` (an ink tone), resolved the same
- * way as `ActionRow`: an explicit user choice wins over the OS scheme.
+ * way as `usePalette`: an explicit user choice wins over the OS scheme.
  *
  * Note: <ActivityIndicator> only accepts 'small' | 'large' | number.
  * Plan size tokens map to native values: sm/md → 'small', lg → 'large'.

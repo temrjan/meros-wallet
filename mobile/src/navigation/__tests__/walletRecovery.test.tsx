@@ -94,6 +94,9 @@ jest.mock('../../lib/unlockSecret', () => {
   return {
     retrieveUnlockSecret: (...args: unknown[]) =>
       mockRetrieveUnlockSecret(...args),
+    // The unlock screen's own read; one double for both keeps every expectation.
+    retrieveBiometricUnlockSecret: (...args: unknown[]) =>
+      mockRetrieveUnlockSecret(...args),
     wipeUnlockSecret: (...args: unknown[]) => mockWipeUnlockSecret(...args),
     getOrCreateUnlockSecret: (...args: unknown[]) =>
       mockGetOrCreateUnlockSecret(...args),

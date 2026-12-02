@@ -2,8 +2,8 @@
  * usePalette — the colour palette of the effective theme, for values that
  * cannot take a className (icon `color`, SVG `fill`).
  *
- * Same resolution as `useThemedShadow` and `ActionRow`: an explicit
- * `themeStore.mode` wins, `'system'` follows the OS scheme.
+ * Same resolution as `useThemedShadow`: an explicit `themeStore.mode`
+ * wins, `'system'` follows the OS scheme.
  */
 
 import { useColorScheme } from 'react-native';

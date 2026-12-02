@@ -1,3 +1,4 @@
+/// <reference types="node" />
 /**
  * DelegationConsentScreen — invariant ADR-001 §5.2.7 tests.
  *
@@ -9,7 +10,9 @@
  *
  * Also covers: success path (broadcast → poll → 'ours' → success toast
  * + goBack), the §5.2.4 no-op (undefined hash → already-enabled), and
- * the bridge-error path (toast, button re-enabled, no navigation).
+ * the bridge-error path (toast, button re-enabled, no navigation), and the
+ * delegate contract address on screen, checked against the Rust core's
+ * `DELEGATE_ADDRESS` read from its source file.
  *
  * Poll delays are 3 s real-time; tests make the first poll decisive so
  * no `delay()` is ever awaited (the loop polls AFTER the first wait —
@@ -17,8 +20,11 @@
  * interval; fake timers keep that instant).
  */
 
+import * as fs from 'fs';
+import * as path from 'path';
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
+import { Text } from 'react-native';
 import DelegationConsentScreen from '../DelegationConsentScreen';
 import { mount as sharedMount } from '../../../testing/mount';
 import { getWalletHandle } from '../../../lib/walletHandle';
@@ -81,6 +87,12 @@ function allText(tree: renderer.ReactTestRenderer): string {
 }
 
 const mount = () => sharedMount(<DelegationConsentScreen />);
+
+/** Where the Rust core pins the delegate address (`DELEGATE_ADDRESS`). */
+const CORE_DELEGATE_SOURCE = path.resolve(
+  __dirname,
+  '../../../../../crates/core/src/account/delegate.rs',
+);
 
 describe('DelegationConsentScreen', () => {
   beforeEach(() => {
@@ -192,5 +204,27 @@ describe('DelegationConsentScreen', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('shows the delegate contract address exactly as the Rust core pins it', async () => {
+    const source = fs.readFileSync(CORE_DELEGATE_SOURCE, 'utf8');
+    const pinned = /pub const DELEGATE_ADDRESS: Address = address!\("([0-9a-fA-F]{40})"\);/.exec(
+      source,
+    );
+    // No silent pass: the constant must be found where the core defines it.
+    expect(pinned).not.toBeNull();
+    const coreAddress = `0x${pinned![1]}`;
+
+    mountWithBridge({});
+    const tree = await mount();
+    const shown = tree.root
+      .findAllByType(Text)
+      .map((n) => [n.props.children].flat().join(''))
+      .filter((t) => /^0x[0-9a-fA-F]{40}$/.test(t));
+
+    expect(shown).toHaveLength(1);
+    // Same address, and the same checksum case.
+    expect(shown[0]!.toLowerCase()).toBe(coreAddress.toLowerCase());
+    expect(shown[0]).toBe(coreAddress);
   });
 });

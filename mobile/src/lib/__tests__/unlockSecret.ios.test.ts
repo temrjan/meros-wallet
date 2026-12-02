@@ -22,6 +22,7 @@ import type * as UnlockSecretModule from '../unlockSecret';
 interface KeychainMockApi {
   __resetKeychainMock(): void;
   __simulateNextError(args: { code?: string; message: string }): void;
+  __setWriteStorage(storage: string): void;
 }
 
 let mod: typeof UnlockSecretModule;
@@ -46,4 +47,15 @@ test('o. iOS branch — error code=E_CRYPTO_FAILED → kind=unknown (Android cod
     kind: 'unknown',
     nativeCode: 'E_CRYPTO_FAILED',
   });
+});
+
+test('iOS — the no-PIN read never accepts a record: the library reports storage "keychain"', async () => {
+  mock.__setWriteStorage('keychain');
+  await mod.getOrCreateUnlockSecret();
+  await expect(mod.retrieveBiometricUnlockSecret()).rejects.toMatchObject({
+    kind: 'unknown',
+    nativeMessage: 'biometric record is not protected by biometry',
+  });
+  // The paths that hold the PIN or own the secret still read it.
+  await expect(mod.retrieveUnlockSecret()).resolves.toMatch(/^[0-9a-f]{64}$/);
 });

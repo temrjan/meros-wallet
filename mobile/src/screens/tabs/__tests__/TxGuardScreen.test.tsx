@@ -19,6 +19,14 @@ import { mount as sharedMount } from '../../../testing/mount';
 
 const mockedAnalyzeTransaction = jest.mocked(analyzeTransaction);
 
+// The header's Back button calls `goBack`; the route itself is covered on
+// the real navigator in `navigation/__tests__/tabsDock.test.tsx`. One object
+// for every render, as the real navigator gives.
+const mockNavigation = { goBack: jest.fn() };
+jest.mock('@react-navigation/native', () => ({
+  useNavigation: () => mockNavigation,
+}));
+
 jest.mock('../../../components/Toast', () => ({
   toast: {
     success: jest.fn(),
@@ -118,6 +126,32 @@ describe('TxGuardScreen', () => {
 
     const badge = findByA11y(tree, 'Verdict badge');
     expect(badge).toBeDefined();
+  });
+
+  it('shows the risk meter filled to the verdict risk score, with "Risk N / 100"', async () => {
+    mockedAnalyzeTransaction.mockReturnValue({
+      action: ActionDto.Warn,
+      riskScore: 42,
+      findings: [],
+      description: 'One warning found',
+    });
+
+    const tree = await mount();
+    await changeText(tree, 'Recipient address', '0x97beed7ff45dfe2d5802686821a0196070cf1951');
+    await press(tree, 'Analyze transaction');
+
+    const score = tree.root.find(
+      (n) => typeof n.type === 'string' && n.props.accessibilityLabel === 'Risk score',
+    );
+    expect(score.props.children).toBe('Risk 42 / 100');
+    const meter = tree.root.find(
+      (n) => typeof n.type === 'string' && n.props.accessibilityLabel === 'Risk meter',
+    );
+    const fills = meter.findAll(
+      (n) => typeof n.type === 'string' && n !== meter && n.props.style !== undefined,
+    );
+    const widths = fills.map((n) => [n.props.style].flat(Infinity).find((st) => st?.width)?.width);
+    expect(widths).toContain('42%');
   });
 
   it('shows Blocked verdict when action is Block', async () => {

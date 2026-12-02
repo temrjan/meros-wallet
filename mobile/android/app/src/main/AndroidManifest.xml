@@ -2,6 +2,10 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- QR scanner. Asked for only when the Scan screen opens; the app also
+         installs on devices without a camera (Paste link still works). -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- Strip legacy external storage permissions pulled in transitively by react-native-fs;
          the wallet uses only its private app sandbox (DocumentDirectoryPath). -->
     <uses-permission

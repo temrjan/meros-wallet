@@ -1,7 +1,9 @@
 /**
  * SmartAccountSection — Settings → "Smart account" coverage.
  *
- * Pins: per-chain status rendering from `getDelegationStatus`, Enable →
+ * Pins: one row per visible network (testnets only with `showTestnets`),
+ * "Not supported on this network" without a status request for a chain
+ * without EIP-7702, per-chain status rendering from `getDelegationStatus`, Enable →
  * DelegationConsent navigation (the §5.2.7 consent gate — the section
  * itself never calls `authorizeDelegation`), Revoke behind an Alert
  * confirmation (§5.2.6), and the foreign-delegation display with its
@@ -15,6 +17,7 @@ import { SmartAccountSection } from '../SmartAccountSection';
 import { mount as sharedMount } from '../../../testing/mount';
 import { getWalletHandle } from '../../../lib/walletHandle';
 import { toast } from '../../../components/Toast';
+import { useNetworkStore } from '../../../stores/networkStore';
 
 jest.mock('../../../lib/walletHandle', () => ({
   getWalletHandle: jest.fn(),
@@ -89,19 +92,60 @@ describe('SmartAccountSection', () => {
     mockedToast.success.mockReset();
     mockedToast.error.mockReset();
     mockedToast.info.mockReset();
+    // Most cases use the Sepolia row: testnets are shown.
+    useNetworkStore.setState({ showTestnets: true });
   });
 
   it('loads per-chain delegation statuses on mount', async () => {
     const { getDelegationStatus } = mountWithBridge();
     const tree = await mount();
+    // Seven visible networks; zkSync Era has no EIP-7702 and is not asked.
     expect(getDelegationStatus).toHaveBeenCalledTimes(6);
+    expect(getDelegationStatus).not.toHaveBeenCalledWith(324n);
     // Status labels resolved for the three mocked states.
     const text = allText(tree);
     expect(text).toContain('Not enabled');
     expect(text).toContain('Enabled');
     expect(text).toContain('Foreign delegation');
     expect(text).toContain('Arbitrum One');
-    expect(text).not.toContain('zkSync Era');
+    expect(text).toContain('zkSync Era');
+  });
+
+  it('a network without EIP-7702 says so and offers no action', async () => {
+    mountWithBridge();
+    const tree = await mount();
+    const status = tree.root.find(
+      (n) =>
+        typeof n.type === 'string' &&
+        n.props.accessibilityLabel === 'Smart account status on zkSync Era',
+    );
+    expect(status.props.children).toBe('Not supported on this network');
+    expect(
+      tree.root.findAll(
+        (n) =>
+          typeof n.props.accessibilityLabel === 'string' &&
+          /smart account on zkSync Era$/.test(n.props.accessibilityLabel),
+      ),
+    ).toHaveLength(0);
+  });
+
+  it('shows only mainnets while testnets are hidden, and asks only for them', async () => {
+    useNetworkStore.setState({ showTestnets: false });
+    const { getDelegationStatus } = mountWithBridge();
+    const tree = await mount();
+    const names = tree.root
+      .findAll(
+        (n) =>
+          typeof n.type === 'string' &&
+          typeof n.props.accessibilityLabel === 'string' &&
+          n.props.accessibilityLabel.startsWith('Smart account status on '),
+      )
+      .map((n) => (n.props.accessibilityLabel as string).replace('Smart account status on ', ''));
+    expect(names).toEqual(['Ethereum', 'Arbitrum One', 'Base', 'Optimism', 'zkSync Era']);
+    const asked = getDelegationStatus.mock.calls.map((c) => c[0] as bigint);
+    expect(asked).not.toContain(11155111n);
+    expect(asked).not.toContain(421614n);
+    expect(asked).toHaveLength(4);
   });
 
   it('shows the foreign delegation target address (§5.2.5)', async () => {

@@ -15,7 +15,7 @@
  * Tapping fires the parent's `onPress` (typically opens the chain explorer
  * for the tx).
  *
- * Icon palette resolution mirrors the ActionRow pattern (post-PR #27):
+ * Icon palette resolution follows the `usePalette` rule (post-PR #27):
  * NativeWind classes drive theme-aware backgrounds/text, but lucide
  * icons take a `color` prop — resolved here via `useThemeStore.mode` +
  * `useColorScheme()` so explicit light/dark overrides win over the OS.
@@ -74,7 +74,7 @@ function counterpartyAddress(
 }
 
 export function TransactionRow({ entry, onPress }: TransactionRowProps) {
-  // Same resolution as ActionRow: explicit user choice wins over OS.
+  // Same resolution as usePalette: explicit user choice wins over OS.
   const storeMode = useThemeStore((s) => s.mode);
   const osScheme = useColorScheme();
   const mode: 'light' | 'dark' =

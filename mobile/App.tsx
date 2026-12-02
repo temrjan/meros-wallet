@@ -26,9 +26,8 @@
 import 'react-native-gesture-handler';
 import './global.css';
 
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useEffect } from 'react';
 import {
-  AppState,
   StatusBar,
   StyleSheet,
   useColorScheme,
@@ -44,6 +43,21 @@ import { useWalletStore } from './src/stores/walletStore';
 import { useNetworkStore } from './src/stores/networkStore';
 import { useSettingsStore } from './src/stores/settingsStore';
 import { getWalletHandle } from './src/lib/walletHandle';
+import { noteUserInteraction, useAutoLock } from './src/hooks/useAutoLock';
+
+/**
+ * Lock Rust, then let the store follow it. Re-reads the phase: the check may
+ * fire after the wallet was locked some other way.
+ */
+function lockUnlockedWallet(): void {
+  if (useWalletStore.getState().phase !== 'unlocked') return;
+  getWalletHandle()
+    .lockWallet()
+    .catch(() => undefined)
+    .then(() => {
+      useWalletStore.getState().refresh().catch(() => undefined);
+    });
+}
 
 function App() {
   const isDarkMode = useColorScheme() === 'dark';
@@ -91,98 +105,10 @@ function App() {
       .catch(() => undefined);
   }, [phase]);
 
-  // Phase 7: background auto-lock. Save timestamp on background only when
-  // wallet is unlocked; check elapsed time on foreground and lock if past
-  // the user-selected timeout.
-  const lastActiveAtRef = useRef<number | null>(null);
-  useEffect(() => {
-    const subscription = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'background') {
-        if (useWalletStore.getState().phase === 'unlocked') {
-          lastActiveAtRef.current = Date.now();
-        }
-        return;
-      }
-      if (nextState !== 'active') return;
-
-      const lastActive = lastActiveAtRef.current;
-      lastActiveAtRef.current = null;
-      if (lastActive === null) return;
-
-      const timeoutSec = useSettingsStore.getState().lockTimeoutSec;
-      if (timeoutSec === 0) return; // Never lock
-
-      const elapsedMs = Date.now() - lastActive;
-      if (elapsedMs >= timeoutSec * 1000) {
-        if (useWalletStore.getState().phase === 'unlocked') {
-          getWalletHandle()
-            .lockWallet()
-            .catch(() => undefined)
-            .then(() => {
-              useWalletStore.getState().refresh().catch(() => undefined);
-            });
-        }
-      }
-    });
-
-    return () => subscription.remove();
-  }, []);
-
-  // Phase 7 continuation: foreground inactivity auto-lock. The setting is
-  // labelled "Auto-lock after inactivity", so the wallet must also lock when
-  // left open on the foreground without any user interaction. A 1-second
-  // interval is cheap and accurate enough for timeouts ≥ 30 s.
-  const lockTimeoutSec = useSettingsStore(s => s.lockTimeoutSec);
-  const lastInteractionAtRef = useRef<number>(Date.now());
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const resetInactivityTimer = useCallback(() => {
-    lastInteractionAtRef.current = Date.now();
-  }, []);
-
-  useEffect(() => {
-    if (phase !== 'unlocked' || lockTimeoutSec === 0) {
-      if (intervalRef.current !== null) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
-      }
-      return;
-    }
-
-    // Reset on every transition into the unlocked state so that a biometric
-    // unlock that never touches the RN view tree does not immediately re-lock.
-    resetInactivityTimer();
-
-    intervalRef.current = setInterval(() => {
-      if (AppState.currentState !== 'active') return;
-      if (useWalletStore.getState().phase !== 'unlocked') return;
-
-      const elapsed = Math.max(0, Date.now() - lastInteractionAtRef.current);
-      if (elapsed < lockTimeoutSec * 1000) return;
-
-      // Reset the timestamp to avoid spamming lockWallet if the phase stays
-      // 'unlocked' (e.g. lockWallet rejected). The cleanup effect stops the
-      // interval once the phase transitions to 'locked'.
-      lastInteractionAtRef.current = Date.now();
-
-      getWalletHandle()
-        .lockWallet()
-        .catch(() => undefined)
-        .then(() => {
-          useWalletStore
-            .getState()
-            .refresh()
-            .catch(() => undefined);
-        });
-    }, 1000);
-
-    return () => {
-      if (intervalRef.current !== null) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
-      }
-    };
-  }, [phase, lockTimeoutSec, resetInactivityTimer]);
+  // Auto-lock while the wallet is unlocked: foreground inactivity and the
+  // return from the background, both by the user-selected timeout. The rule
+  // itself lives in `useAutoLock`, shared with the PIN screen's question.
+  useAutoLock(phase === 'unlocked', lockUnlockedWallet);
 
   return (
     <ThemeProvider>
@@ -190,7 +116,7 @@ function App() {
         testID="inactivity-root"
         style={styles.rootFlex}
         onStartShouldSetResponderCapture={() => {
-          resetInactivityTimer();
+          noteUserInteraction();
           return false;
         }}
       >

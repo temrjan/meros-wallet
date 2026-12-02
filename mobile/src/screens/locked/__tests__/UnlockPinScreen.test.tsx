@@ -36,6 +36,7 @@ const mockRetrieveUnlockSecret = jest.fn();
  * still uses `retrieveUnlockSecret` — that record IS the biometric factor.
  */
 const mockUnlockSecretViaPin = jest.fn();
+const mockReplaceBiometricSecret = jest.fn();
 jest.mock('../../../lib/unlockSecret', () => {
   // Parameter properties (`constructor(readonly x: string)`) trip Babel
   // под `erasableSyntaxOnly` — declare fields explicitly + assign в body.
@@ -61,8 +62,13 @@ jest.mock('../../../lib/unlockSecret', () => {
   return {
     retrieveUnlockSecret: (...args: unknown[]) =>
       mockRetrieveUnlockSecret(...args),
+    // The screen's own read; one double for both keeps every expectation.
+    retrieveBiometricUnlockSecret: (...args: unknown[]) =>
+      mockRetrieveUnlockSecret(...args),
     unlockSecretViaPin: (...args: unknown[]) =>
       mockUnlockSecretViaPin(...args),
+    replaceBiometricSecret: (...args: unknown[]) =>
+      mockReplaceBiometricSecret(...args),
     UnlockSecretException: MockUnlockSecretException,
   };
 });
@@ -171,6 +177,7 @@ jest.mock('../../../components/PinDots', () => ({
   PASSCODE_LENGTH: 6,
 }));
 
+import { AppState } from 'react-native';
 import UnlockPinScreen from '../UnlockPinScreen';
 
 import * as Keychain from 'react-native-keychain';
@@ -213,10 +220,17 @@ describe('UnlockPinScreen', () => {
     mockPinHash = '$argon2id$v=19$m=65536,t=3,p=4$YWJj$ZGVm';
     mockRetrieveUnlockSecret.mockResolvedValue(SECRET_HEX);
     mockUnlockSecretViaPin.mockResolvedValue(SECRET_HEX);
+    // A record written into a biometric storage — the contract's success.
+    mockReplaceBiometricSecret.mockResolvedValue(true);
     mockUnlockWallet.mockResolvedValue(undefined);
     mockLockWallet.mockResolvedValue(undefined);
     mockRefresh.mockResolvedValue(undefined);
     jest.restoreAllMocks();
+    // The screen's auto-lock subscribes to AppState; resetAllMocks above
+    // dropped the subscription the preset's mock returns.
+    jest
+      .mocked(AppState.addEventListener)
+      .mockImplementation(() => ({ remove: jest.fn() }));
   });
 
   it('renders без throwing', () => {
@@ -442,6 +456,15 @@ describe('UnlockPinScreen', () => {
       expect(mockUnlockSecretViaPin).toHaveBeenCalledWith(PIN);
       expect(mockRetrieveUnlockSecret).toHaveBeenCalledTimes(1);
       expect(mockUnlockWallet).toHaveBeenCalledWith(SECRET_HEX);
+      // The dead record makes the screen ask about biometry before leaving;
+      // the full question flow is covered in UnlockPinBiometricReenrol.test.
+      expect(mockRefresh).not.toHaveBeenCalled();
+      await act(async () => {
+        tr.root
+          .find((n) => n.props?.accessibilityLabel === 'Use Fingerprint')
+          .props.onPress();
+        await drain();
+      });
       expect(mockRefresh).toHaveBeenCalledTimes(1);
     });
 

@@ -9,9 +9,9 @@ import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
 import { Copy } from 'lucide-react-native';
-import { truncateAddress } from './BalanceCard';
 import { toast } from './Toast';
 import { usePalette } from '../hooks/usePalette';
+import { truncateAddress } from '../lib/address';
 
 interface AccountPillProps {
   address: string | undefined;

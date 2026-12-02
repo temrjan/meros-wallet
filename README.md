@@ -13,7 +13,7 @@ Ethereum wallet with chain abstraction and transaction security engine.
 Rustok is a self-custody Ethereum wallet built around two ideas:
 
 1. **Your keys, your chains** — one seed phrase controls addresses across Ethereum, Arbitrum, Base, Optimism, and zkSync. Balance and routing are unified; you pick the chain, the wallet handles the rest.
-2. **Trust but verify** — every transaction is analyzed by `txguard` before signing. It decodes calldata, runs security rules, simulates execution via `revm`, and enriches findings with threat intelligence.
+2. **Trust but verify** — in the app, every send is analyzed by `txguard` on the device before signing: it decodes calldata and runs security rules. The `txguard` crate also contains a `revm` simulator and a GoPlus threat-intelligence client; the self-hosted HTTP API uses the GoPlus client for address checks.
 
 The mobile app (Android + iOS) is the primary interface. A public HTTP API and CLI are available for headless txguard analysis.
 
@@ -23,12 +23,14 @@ The mobile app (Android + iOS) is the primary interface. A public HTTP API and C
 
 ## Features
 
-- **Multi-chain wallet** — unified balance, send, and receive across 5 mainnet chains + Sepolia testnet
+- **Multi-chain wallet** — unified balance, send, and receive across 5 mainnet chains, plus the Sepolia and Arbitrum Sepolia testnets when `Show testnets` is on
+- **Two-tab layout** — `Wallet` and `Settings` in a floating dock; the round `Swap` button is marked `SOON` and a tap only shows "Swap is coming soon"
 - **BIP39 seed phrase** — MetaMask-compatible path (`m/44'/60'/0'/0/0`), cross-device recovery
-- **txguard analysis** — pre-sign security scan with risk badge and per-finding breakdown
-- **PIN + Biometric lock** — Argon2id-hashed PIN, Face ID / fingerprint unlock, background auto-lock
-- **Onboarding** — create wallet (4-step wizard + phrase quiz), import from seed phrase, or recover from lockout / biometric change
-- **Activity history** — real transaction feed with pending-state tracking and explorer links
+- **txguard analysis** — pre-sign security scan with risk meter and per-finding breakdown; `Settings → Advanced → Transaction Inspector` checks a pasted transaction by hand
+- **PIN + Biometric lock** — Argon2id-hashed PIN, Face ID / fingerprint unlock, auto-lock after inactivity
+- **Onboarding** — create a wallet (PIN first, then the recovery-phrase backup with a short quiz, which can be postponed until the phrase is shown) or import from a seed phrase; after a biometric change the PIN still unlocks, and the recovery phrase restores a forgotten PIN
+- **Activity history** — `Assets | Activity` on the wallet screen and a `Recent activity` screen; history is loaded only when one of them is opened, with pending-state tracking and explorer links
+- **QR scanner (Android)** — `Scan` from the wallet screen or from the recipient field of `Send`; reads only a recipient address (a bare `0x…` address or an `ethereum:` link), never an amount, and refuses token-transfer links (`/transfer`) and WalletConnect (`wc:`) codes; `Paste link` reads the same from the clipboard
 - **Theme** — light / dark / system with design-token consistency across the UI
 
 ---
@@ -49,15 +51,14 @@ See [`docs/ANDROID-RELEASE.md`](docs/ANDROID-RELEASE.md) for reproducible build 
 ```
 ┌─────────────────────────────────────────────────────────────┐
 │                    Mobile App (Android / iOS)                │
-│  ┌─────────┐  ┌─────────┐  ┌─────────┐  ┌────────────────┐ │
-│  │ Wallet  │  │ Activity│  │ TxGuard │  │    Settings    │ │
-│  │  Tab    │  │  Tab    │  │  Tab    │  │  (Appearance,   │ │
-│  │         │  │         │  │         │  │   Biometric,   │ │
-│  │ • Hero  │  │ • TX    │  │ • Risk  │  │   Auto-lock,   │ │
-│  │   card  │  │   list  │  │   badge │  │   Network)     │ │
-│  │ • Send  │  │ • Pull  │  │ • Per-  │  │                │ │
-│  │ • QR    │  │   refresh│  │   finding│  │                │ │
-│  └─────────┘  └─────────┘  └─────────┘  └────────────────┘ │
+│  ┌──────────────────────────┐  ┌──────────────────────────┐ │
+│  │ Wallet tab               │  │ Settings tab             │ │
+│  │ • Hero balance           │  │ • Appearance, Security   │ │
+│  │ • Assets | Activity      │  │ • Privacy (proxy)        │ │
+│  │ • Send / Receive / Scan  │  │ • Smart account (7702)   │ │
+│  │ • Recent activity        │  │ • Transaction Inspector  │ │
+│  └──────────────────────────┘  └──────────────────────────┘ │
+│  Dock: Wallet · Settings · Swap (SOON, not available yet)   │
 │  ┌─────────────────────────────────────────────────────────┐│
 │  │  React Navigation v7  •  Zustand 5  •  NativeWind v4   ││
 │  │  Reanimated 4  •  MMKV  •  Keychain  •  Argon2id       ││
@@ -219,6 +220,7 @@ rustok wallet send --keystore wallet.json --password "pwd" --to 0xd8dA...6045 --
 | Optimism | 10 | Active |
 | zkSync Era | 324 | Active |
 | Sepolia | 11155111 | Testnet |
+| Arbitrum Sepolia | 421614 | Testnet |
 
 ---
 
@@ -269,7 +271,7 @@ cd mobile && npm run typecheck && npm run lint && npm run test
 rustok/
 ├── mobile/                          # React Native app (primary UI)
 │   ├── src/
-│   │   ├── screens/                 # Wallet, Activity, TxGuard, Settings, Onboarding
+│   │   ├── screens/                 # Wallet, Send / Receive / Scan, Settings, Onboarding
 │   │   ├── components/              # Design system primitives
 │   │   ├── navigation/              # AppShell, navigators
 │   │   ├── stores/                  # Zustand + MMKV state

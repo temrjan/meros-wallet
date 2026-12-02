@@ -1,5 +1,10 @@
 /**
- * SmartAccountSection — PR-3 (circle 1), Settings → "Smart account".
+ * SmartAccountSection — PR-3 (circle 1), Settings → "Smart account · EIP-7702".
+ *
+ * One row per visible network (`visibleChains(showTestnets)` over the
+ * Rust `supportedChains()` table, with its `ChainLogo`). A network without
+ * EIP-7702 support (`supportsEip7702 === false`) says so and offers no
+ * action; its status is not requested.
  *
  * Per-chain EIP-7702 delegation status (fresh `eth_getCode` via the
  * bridge on every focus — the chain is the only source of truth, no
@@ -15,27 +20,27 @@
  * (ADR-001 §10: the receipt is not proof).
  */
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Alert, Text, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { DelegationStatusDto } from 'react-native-rustok-bridge';
+import { ChainLogo } from '../../components/ChainLogo';
 import { toast } from '../../components/Toast';
+import { visibleChains } from '../../lib/chains';
 import { getWalletHandle } from '../../lib/walletHandle';
+import { useNetworkStore } from '../../stores/networkStore';
 import type { SettingsStackParamList } from '../../navigation/types';
 
 type Nav = NativeStackNavigationProp<SettingsStackParamList, 'SettingsMain'>;
 
-/** The 7702 matrix (mirrors `delegate::EIP7702_CHAINS` in core);
- * testnets first to match the current product phase. */
-const DELEGATION_CHAINS: ReadonlyArray<{ id: bigint; name: string }> = [
-  { id: 11155111n, name: 'Sepolia' },
-  { id: 421614n, name: 'Arbitrum Sepolia' },
-  { id: 1n, name: 'Ethereum' },
-  { id: 42161n, name: 'Arbitrum One' },
-  { id: 8453n, name: 'Base' },
-  { id: 10n, name: 'Optimism' },
-];
+/** A row of the section: a visible network and whether it supports EIP-7702. */
+interface SectionChain {
+  id: bigint;
+  name: string;
+  testnet: boolean;
+  supported: boolean;
+}
 
 /** Status poll budget after a revoke broadcast: 10 × 3 s ≈ 30 s. */
 const POLL_TRIES = 10;
@@ -73,6 +78,17 @@ function shortAddress(addr: string): string {
 
 export function SmartAccountSection() {
   const navigation = useNavigation<Nav>();
+  const showTestnets = useNetworkStore((s) => s.showTestnets);
+  const chains = useMemo<SectionChain[]>(
+    () =>
+      visibleChains(showTestnets).map((c) => ({
+        id: c.chainId,
+        name: c.name,
+        testnet: c.testnet,
+        supported: c.supportsEip7702,
+      })),
+    [showTestnets],
+  );
   const [rows, setRows] = useState<Record<string, RowState>>({});
   const [busyChain, setBusyChain] = useState<string | undefined>(undefined);
 
@@ -80,7 +96,7 @@ export function SmartAccountSection() {
     // Parallel per-chain fetches: six sequential RPC round-trips made the
     // section take ~6×RTT on every Settings focus (review, PR-3 minor).
     await Promise.all(
-      DELEGATION_CHAINS.map(async (chain) => {
+      chains.filter((c) => c.supported).map(async (chain) => {
         const key = chain.id.toString();
         setRows((prev) => ({ ...prev, [key]: prev[key] ?? 'loading' }));
         try {
@@ -91,7 +107,7 @@ export function SmartAccountSection() {
         }
       }),
     );
-  }, []);
+  }, [chains]);
 
   useFocusEffect(
     useCallback(() => {
@@ -100,7 +116,7 @@ export function SmartAccountSection() {
   );
 
   const handleRevoke = useCallback(
-    (chain: { id: bigint; name: string }) => {
+    (chain: SectionChain) => {
       Alert.alert(
         'Revoke smart account?',
         `This broadcasts a transaction on ${chain.name} that removes the delegation. You can re-enable it anytime.`,
@@ -157,8 +173,24 @@ export function SmartAccountSection() {
         audited delegate contract. Per network. Never a protection
         against key compromise.
       </Text>
-      {DELEGATION_CHAINS.map((chain) => {
+      {chains.map((chain) => {
         const key = chain.id.toString();
+        if (!chain.supported) {
+          return (
+            <View key={key} className="flex-row items-center py-2">
+              <ChainLogo chainId={chain.id} testnet={chain.testnet} name={chain.name} size={30} />
+              <View className="ml-3 flex-1">
+                <Text className="text-ink-primary text-base">{chain.name}</Text>
+                <Text
+                  className="text-ink-muted text-xs"
+                  accessibilityLabel={`Smart account status on ${chain.name}`}
+                >
+                  Not supported on this network
+                </Text>
+              </View>
+            </View>
+          );
+        }
         const row: RowState = rows[key] ?? 'loading';
         const isBusy = busyChain === key;
         return (
@@ -166,7 +198,8 @@ export function SmartAccountSection() {
             key={key}
             className="flex-row items-center justify-between py-2"
           >
-            <View className="flex-1 mr-3">
+            <ChainLogo chainId={chain.id} testnet={chain.testnet} name={chain.name} size={30} />
+            <View className="ml-3 flex-1 mr-3">
               <Text className="text-ink-primary text-base">{chain.name}</Text>
               <Text
                 className="text-ink-muted text-xs"

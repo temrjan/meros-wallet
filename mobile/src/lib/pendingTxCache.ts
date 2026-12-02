@@ -2,7 +2,7 @@
  * pendingTxCache — Phase 5 M4.
  *
  * MMKV-backed cache of transactions broadcast from this device but not
- * yet observed in the Blockscout explorer response. `ActivityScreen`
+ * yet observed in the Blockscout explorer response. `activityStore.fetch()`
  * merges these entries with `getTransactionHistory()` results so a
  * just-broadcast tx is visible immediately as Pending, before the
  * explorer API catches up (typically 30 s – 2 min).
