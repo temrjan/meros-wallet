@@ -185,7 +185,7 @@ for consistency with the light theme's elevation language.
 **Why hook (not inline `shadow[key][mode]`):** the hook encapsulates the
 `'system'` → `'light' | 'dark'` resolution (via `useColorScheme()` fallback
 when the user has not pinned an explicit theme), mirroring the same
-resolution `ActionRow.tsx` uses for icon colour.
+resolution `usePalette.ts` uses for icon colours.
 
 **Why TS-only (not Tailwind `shadow-*` extend):** NativeWind v4 maps Tailwind
 `box-shadow` CSS values to RN shadow* / elevation, but the mapping loses

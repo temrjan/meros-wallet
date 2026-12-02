@@ -1,16 +1,19 @@
 /**
- * TxGuardScreen — Phase 6.
+ * TxGuardScreen — the Transaction Inspector.
  *
  * Transaction security analyzer. User pastes raw transaction fields
  * (to, data, value) and taps Analyze to get a txguard verdict.
  *
- * Form → Result toggle keeps the screen self-contained (TxGuard tab has
- * no stack navigator; pushing a sub-screen would require navigator surgery).
+ * Opened from Settings → Advanced as the `TransactionInspector` route of
+ * the Settings stack; the header's Back button and the system Back return
+ * to the Settings page. The form and the result are two modes of this one
+ * screen, not two routes.
  */
 
 import React, { useCallback, useMemo, useState } from 'react';
 import { ScrollView, Share, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useNavigation } from '@react-navigation/native';
 import {
   analyzeTransaction,
   ActionDto,
@@ -19,6 +22,7 @@ import {
 } from 'react-native-rustok-bridge';
 import { Button } from '../../components/Button';
 import { Input } from '../../components/Input';
+import { PageHeader } from '../../components/PageHeader';
 import { Spinner } from '../../components/Spinner';
 import { toast } from '../../components/Toast';
 
@@ -35,6 +39,22 @@ function verdictHeadline(action: ActionDto): string {
     case ActionDto.Allow:
       return 'Safe to send';
   }
+}
+
+function verdictMeterClass(action: ActionDto): string {
+  switch (action) {
+    case ActionDto.Block:
+      return 'bg-semantic-danger';
+    case ActionDto.Warn:
+      return 'bg-semantic-warn';
+    case ActionDto.Allow:
+      return 'bg-semantic-success';
+  }
+}
+
+/** Filled share of the risk meter: the score clamped to 0–100, as a percentage width. */
+function riskMeterWidth(riskScore: number): `${number}%` {
+  return `${Math.max(0, Math.min(100, riskScore))}%`;
 }
 
 function verdictBannerClasses(action: ActionDto): string {
@@ -84,6 +104,10 @@ function severityDotClass(severity: SeverityDto): string {
 
 function TxGuardScreen() {
   const insets = useSafeAreaInsets();
+  const navigation = useNavigation();
+  const header = (
+    <PageHeader title="Transaction Inspector" onBack={() => navigation.goBack()} />
+  );
   const [mode, setMode] = useState<Mode>('form');
   const [to, setTo] = useState('');
   const [data, setData] = useState('0x');
@@ -145,13 +169,14 @@ function TxGuardScreen() {
   if (mode === 'result' && verdict !== null) {
     return (
       <View className="flex-1 bg-canvas">
+        {header}
         <ScrollView
           className="flex-1"
           contentContainerStyle={{ paddingBottom: 16 }}
         >
           <View
             // eslint-disable-next-line react-native/no-inline-styles
-            style={{ paddingTop: insets.top + 16, paddingHorizontal: 24 }}
+            style={{ paddingTop: 16, paddingHorizontal: 24 }}
           >
             <Text className="text-ink-primary text-2xl font-bold mb-1">
               Analysis result
@@ -168,8 +193,20 @@ function TxGuardScreen() {
             <Text className="text-ink-primary text-lg font-semibold mb-1">
               {verdictHeadline(verdict.action)}
             </Text>
-            <Text className="text-ink-muted text-sm mb-2">
-              Risk score: {verdict.riskScore}/100
+            <View
+              accessibilityLabel="Risk meter"
+              className="h-1.5 rounded-full bg-ink-muted/20 overflow-hidden mt-1"
+            >
+              <View
+                className={`h-full rounded-full ${verdictMeterClass(verdict.action)}`}
+                style={{ width: riskMeterWidth(verdict.riskScore) }}
+              />
+            </View>
+            <Text
+              accessibilityLabel="Risk score"
+              className="text-ink-muted text-xs font-mono mt-1 mb-2"
+            >
+              {`Risk ${verdict.riskScore} / 100`}
             </Text>
             <Text className="text-ink-muted text-sm">
               {verdict.description}
@@ -235,17 +272,15 @@ function TxGuardScreen() {
 
   return (
     <View className="flex-1 bg-canvas">
+      {header}
       <ScrollView
         className="flex-1"
         contentContainerStyle={{ paddingBottom: 16 }}
       >
         <View
           // eslint-disable-next-line react-native/no-inline-styles
-          style={{ paddingTop: insets.top + 16, paddingHorizontal: 24 }}
+          style={{ paddingTop: 16, paddingHorizontal: 24 }}
         >
-          <Text className="text-ink-primary text-2xl font-bold mb-1">
-            TxGuard
-          </Text>
           <Text className="text-ink-muted text-sm mb-6">
             Analyze transaction before signing
           </Text>

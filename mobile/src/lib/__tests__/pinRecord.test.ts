@@ -232,6 +232,22 @@ describe('unlockSecretViaPin — the entry point of finding #11', () => {
     await expect(unlockSecretViaPin('000000')).rejects.toThrow();
   });
 
+  it('a wallet set up without biometry (record with no biometric check) opens with the right PIN and migrates', async () => {
+    // A v1.0.0 wallet created on a phone with no fingerprint: the library put
+    // its only record in a storage without a biometric check, and there is no
+    // PIN record yet. The PIN path must still read it.
+    (Keychain as unknown as { __setWriteStorage: (s: string) => void }).__setWriteStorage(
+      'KeystoreAESGCM_NoAuth',
+    );
+    await seedLegacy();
+    await expect(unlockSecretViaPin(PIN)).resolves.toBe(SECRET);
+    await expect(hasPinRecord()).resolves.toBe(true);
+    // The record is left in place.
+    await expect(
+      Keychain.hasGenericPassword({ service: 'com.rustok.unlock' }),
+    ).resolves.toBe(true);
+  });
+
   it('still opens the wallet when migration fails', async () => {
     await seedLegacy();
     const k = Keychain as unknown as {

@@ -36,6 +36,14 @@ import type { SettingsStackParamList } from '../../navigation/types';
 type Nav = NativeStackNavigationProp<SettingsStackParamList, 'DelegationConsent'>;
 type ConsentRoute = RouteProp<SettingsStackParamList, 'DelegationConsent'>;
 
+/**
+ * The delegate contract the authorization points at, as pinned in the core
+ * (`DELEGATE_ADDRESS`, EIP-55 checksum case). Shown so the owner can check
+ * it against a published source before signing. A copy of the core's value:
+ * the screen test reads the Rust constant and fails if the two drift apart.
+ */
+export const DELEGATE_CONTRACT_ADDRESS = '0xa46cc63eBF4Bd77888AA327837d20b23A63a56B5';
+
 /** Status poll budget after broadcast: 10 tries × 3 s ≈ 30 s. */
 const POLL_TRIES = 10;
 const POLL_INTERVAL_MS = 3_000;
@@ -138,6 +146,17 @@ function DelegationConsentScreen() {
             your account at the pinned, audited delegate contract
             (Simple7702Account v0.9). No funds move during this step — you
             only pay the network fee for the authorization transaction.
+          </Text>
+
+          <Text className="text-ink-muted text-xs uppercase mt-4 mb-2">
+            Delegate contract
+          </Text>
+          <Text
+            className="font-mono text-xs text-ink-primary"
+            selectable
+            accessibilityLabel={`Delegate contract address ${DELEGATE_CONTRACT_ADDRESS}`}
+          >
+            {DELEGATE_CONTRACT_ADDRESS}
           </Text>
         </View>
       </ScrollView>

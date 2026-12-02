@@ -58,6 +58,7 @@ interface KeychainMockApi {
   __getGetCallCounter(service: string): number;
   __getLastSetOptions(service: string): Record<string, unknown> | undefined;
   __getLastGetOptions(service: string): Record<string, unknown> | undefined;
+  __setWriteStorage(storage: string): void;
   setGenericPassword(
     username: string,
     password: string,
@@ -181,6 +182,75 @@ describe('retrieveUnlockSecret', () => {
       kind: 'unknown',
       nativeMessage: expect.stringContaining('unexpected shape'),
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// describe: retrieveBiometricUnlockSecret — the read for paths with no PIN
+// ---------------------------------------------------------------------------
+
+describe('retrieveBiometricUnlockSecret', () => {
+  const SECRET_HEX = '0123456789abcdef'.repeat(4);
+
+  async function seed(storage: string, password = SECRET_HEX): Promise<void> {
+    mock.__setWriteStorage(storage);
+    await mock.setGenericPassword('rustok-unlock-user', password, { service: SERVICE });
+  }
+
+  test.each(['KeystoreAESGCM', 'KeystoreRSAECB'])(
+    'a record in the biometric storage %s gives its secret',
+    async (storage) => {
+      await seed(storage);
+      await expect(mod.retrieveBiometricUnlockSecret()).resolves.toBe(SECRET_HEX);
+    },
+  );
+
+  test.each(['KeystoreAESGCM_NoAuth', 'KeystoreAESCBC', 'keychain'])(
+    'a record in %s (no biometric check) is refused as not protected',
+    async (storage) => {
+      await seed(storage);
+      await expect(mod.retrieveBiometricUnlockSecret()).rejects.toMatchObject({
+        kind: 'unknown',
+        nativeCode: undefined,
+        nativeMessage: 'biometric record is not protected by biometry',
+      });
+    },
+  );
+
+  test('creation and import take the secret of an existing record outside a biometric storage', async () => {
+    await seed('KeystoreAESGCM_NoAuth');
+    await expect(mod.getOrCreateUnlockSecret()).resolves.toBe(SECRET_HEX);
+  });
+
+  test('the PIN-side read still gives the secret of an unprotected record', async () => {
+    await seed('KeystoreAESGCM_NoAuth');
+    await expect(mod.retrieveUnlockSecret()).resolves.toBe(SECRET_HEX);
+  });
+
+  test('a missing record and a malformed one keep their own messages', async () => {
+    await expect(mod.retrieveBiometricUnlockSecret()).rejects.toMatchObject({
+      nativeMessage: 'no unlock secret stored for service',
+    });
+    await seed('KeystoreAESGCM', 'NOT-HEX-AT-ALL');
+    await expect(mod.retrieveBiometricUnlockSecret()).rejects.toMatchObject({
+      kind: 'unknown',
+      nativeMessage: expect.stringMatching(/^retrieved password has unexpected shape/),
+    });
+  });
+});
+
+describe('replaceBiometricSecret — reports where the record landed', () => {
+  const SECRET_HEX = '0123456789abcdef'.repeat(4);
+
+  test('true for a biometric storage, and the record reads back for the no-PIN path', async () => {
+    await expect(mod.replaceBiometricSecret(SECRET_HEX)).resolves.toBe(true);
+    await expect(mod.retrieveBiometricUnlockSecret()).resolves.toBe(SECRET_HEX);
+  });
+
+  test('false for a storage with no biometric check; the record is still written', async () => {
+    mock.__setWriteStorage('KeystoreAESGCM_NoAuth');
+    await expect(mod.replaceBiometricSecret(SECRET_HEX)).resolves.toBe(false);
+    await expect(mod.retrieveUnlockSecret()).resolves.toBe(SECRET_HEX);
   });
 });
 

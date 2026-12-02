@@ -144,8 +144,9 @@ function deriveTheme(mode: 'light' | 'dark') {
       ember: s.accent,
       onAccent: s.onAccent,
       ink: s.accentInk,
-      // Legacy aliases mapped to ink tones so pre-Slice-3..5 callers render
-      // calm `Paper & Ember` ink controls while reserving Ember for Swap/badges.
+      // Legacy aliases mapped to ink tones so callers written before the
+      // `Paper & Ember` palette render calm ink controls while reserving
+      // Ember for Swap/badges.
       periwinkle: s.ink,
       deep: ink2,
       soft: ink3,

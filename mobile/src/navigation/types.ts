@@ -10,20 +10,22 @@
 
 import type { NavigatorScreenParams } from '@react-navigation/native';
 
-// Bottom tabs visible to the unlocked user (Wallet / Activity / TxGuard / Settings).
+// Bottom tabs visible to the unlocked user (Wallet / Settings).
 // `Wallet` takes an optional `segment`: a finished send lands on
 // `{ segment: 'activity' }`, which opens that segment and loads the history.
 export type TabsParamList = {
   Wallet: { segment?: 'assets' | 'activity' } | undefined;
-  Activity: undefined;
-  TxGuard: undefined;
   Settings: NavigatorScreenParams<SettingsStackParamList>;
 };
 
-// Stack inside the Settings tab — main settings screen + DEV-only routes.
-// The `__` prefix matches the `_DevHarness` / `_ComponentsScreen` file pattern.
+// Stack inside the Settings tab — main settings screen, the screens it
+// opens, and DEV-only routes. The `__` prefix matches the `_DevHarness` /
+// `_ComponentsScreen` file pattern.
 export type SettingsStackParamList = {
   SettingsMain: undefined;
+  // Manual TxGuard check of a pasted transaction (`TxGuardScreen`), opened
+  // from Settings → Advanced.
+  TransactionInspector: undefined;
   // PR-3: delegation consent (ADR-001 §5.2.7). `chainId` crosses as a
   // decimal string — bigint route params trip React Navigation's
   // serializable-state warning (same reason ConfirmSend takes
@@ -101,10 +103,22 @@ export type BackupPhraseStackParamList = {
 // `Send` takes an optional `chainId` (decimal string) when it is opened
 // from an asset row on the wallet home: the form then starts on that
 // chain, even an empty one, instead of picking a funded chain itself.
+//
+// `Send` also takes `scanned` from `Scan`: the recipient read from a QR code
+// or a pasted link, and the chain id the code named (decimal string), which
+// the form only reports and never selects. Each scan hands over a new object;
+// the form applies each object once.
+//
+// `Scan` is pushed above Tabs like Send. `from` says where it was opened:
+// from the wallet home a read address replaces `Scan` with a new `Send`;
+// from `Send` it goes back to that same `Send` with the new recipient.
+export type ScannedRecipient = { address: string; qrChainId?: string };
+
 export type UnlockedParamList = {
   Tabs: NavigatorScreenParams<TabsParamList>;
   Receive: undefined;
-  Send: { chainId?: string } | undefined;
+  Send: { chainId?: string; scanned?: ScannedRecipient } | undefined;
+  Scan: { from: 'wallet' | 'send' };
   ConfirmSend: { to: string; amountWei: string; chainId: string };
   // The full recent history (up to 20 entries per chain), opened from the
   // wallet's Activity segment.

@@ -65,6 +65,8 @@ jest.mock('../../../stores/pinSetupStore', () => ({
       selector({
         biometricOptIn: mockBiometricOptIn,
         setBiometricOptIn: mockSetBiometricOptIn,
+        phraseBackupPending: false,
+        phraseBackupLost: false,
       }),
     {
       getState: () => ({
@@ -86,7 +88,6 @@ jest.mock('react-native-safe-area-context', () => ({
 
 jest.mock('../../../components', () => ({
   Button: (_props: Record<string, unknown>) => null,
-  NetworkPicker: () => null,
   // Rendered as a host element so tests can find it and read its props —
   // the biometric consent switch (finding #11) is asserted through this.
   Switch: (props: Record<string, unknown>) =>
@@ -100,7 +101,7 @@ jest.mock('../../../components', () => ({
   },
 }));
 
-import { Linking } from 'react-native';
+import { Linking, NativeModules } from 'react-native';
 import SettingsScreen from '../SettingsScreen';
 
 function flush(): Promise<void> {
@@ -209,6 +210,13 @@ describe('SettingsScreen', () => {
       n.props?.accessibilityLabel?.startsWith('Set lock timeout to'),
     );
     expect(buttons.length).toBeGreaterThan(0);
+    const chipTexts = tr.root
+      .findAllByType('Text' as unknown as React.ComponentType)
+      .map(n => n.props.children)
+      .filter((c): c is string => typeof c === 'string');
+    for (const chip of ['30 s', '1 min', '5 min', 'Never']) {
+      expect(chipTexts).toContain(chip);
+    }
 
     const neverButton = buttons.find(
       n => n.props.accessibilityLabel === 'Set lock timeout to Never',
@@ -237,6 +245,10 @@ describe('SettingsScreen', () => {
     });
     expect(mockLockWallet).toHaveBeenCalledTimes(1);
     expect(mockRefresh).toHaveBeenCalledTimes(1);
+    // The wallet is locked first, then the store re-reads the phase.
+    expect(mockLockWallet.mock.invocationCallOrder[0]!).toBeLessThan(
+      mockRefresh.mock.invocationCallOrder[0]!,
+    );
   });
 
   it('renders biometric unlock disclosure', async () => {
@@ -314,16 +326,49 @@ describe('SettingsScreen', () => {
     );
   });
 
-  it('displays app version 1.0.0 in About section', async () => {
+  describe('About → Version', () => {
+    const modules = NativeModules as Record<string, unknown>;
+    afterEach(() => {
+      delete modules.RustokAppInfo;
+    });
+
+    async function shownVersion(): Promise<unknown> {
+      let tr!: renderer.ReactTestRenderer;
+      await act(async () => {
+        tr = renderer.create(<SettingsScreen />);
+        await flush();
+        await flush();
+      });
+      return tr.root.find(
+        n => typeof n.type === 'string' && n.props?.accessibilityLabel === 'App version',
+      ).props.children;
+    }
+
+    it('shows the installed version from the native module as "name (code)"', async () => {
+      // A value package.json does not hold: the screen must show the module's answer.
+      modules.RustokAppInfo = {
+        getVersion: jest.fn(async () => ({ versionName: '1.1.0-test.d9e0237', versionCode: 2 })),
+      };
+      expect(await shownVersion()).toBe('1.1.0-test.d9e0237 (2)');
+    });
+
+    it('says the version is unknown when the platform has no source for it', async () => {
+      expect(await shownVersion()).toBe('Unknown');
+    });
+  });
+
+  it('source code link opens the repository', async () => {
     let tr!: renderer.ReactTestRenderer;
     await act(async () => {
       tr = renderer.create(<SettingsScreen />);
       await flush();
     });
-    const texts = tr.root
-      .findAllByType('Text' as unknown as React.ComponentType)
-      .map(n => n.props.children)
-      .filter((c): c is string => typeof c === 'string');
-    expect(texts).toContain('1.0.0');
+    const link = tr.root.find(
+      n => n.props?.accessibilityLabel === 'Open source code',
+    );
+    act(() => {
+      link.props.onPress();
+    });
+    expect(mockOpenURL).toHaveBeenCalledWith('https://github.com/temrjan/rustok');
   });
 });

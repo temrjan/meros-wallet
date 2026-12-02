@@ -5,7 +5,7 @@
  * `AccountPill` + `NetworkFilterPill` capsules (the latter opens
  * `NetworkFilterSheet`), `HeroBalance` (amount, partial-refresh retry,
  * mainnet distribution bar and legend filter buttons) and the
- * `[Send] [Receive]` row, and ends with the `Assets | Activity` tabs. The
+ * `[Send] [Receive] [Scan]` row, and ends with the `Assets | Activity` tabs. The
  * list items follow the open segment:
  * - `Assets` (default): the list built by `assetSections()` — funded
  *   chains, "Couldn't refresh" rows, zero chains (under "Zero balances (N)"
@@ -36,7 +36,11 @@
  * While any stored entry is pending, the history is re-fetched every 5 s,
  * but only while this screen has focus and `Activity` is open; a tick is
  * skipped while a fetch is still in flight. When the last pending entry
- * settles, the balance is refreshed.
+ * settles, the balance is refreshed — by this screen only, once per
+ * settling; no other screen refreshes the balance for it.
+ *
+ * The screen sits under the floating dock, so its list ends with the dock
+ * clearance (`useDockClearance()`).
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -66,6 +70,7 @@ import {
   activityItems,
   type ActivityItem,
 } from '../../components/ActivityListItem';
+import { ScanIcon } from '../../components/ScanIcon';
 import { useHasPendingActivity, usePendingPoll } from '../../hooks/usePendingPoll';
 import { usePalette } from '../../hooks/usePalette';
 import { useWallet } from '../../hooks/useWallet';
@@ -81,6 +86,7 @@ import {
 } from '../../lib/portfolio';
 import { useActivityStore, useVisibleActivity } from '../../stores/activityStore';
 import { useNetworkStore, type PortfolioFilter } from '../../stores/networkStore';
+import { useDockClearance } from '../../navigation/dockLayout';
 import type { TabsParamList, UnlockedParamList } from '../../navigation/types';
 
 type Nav = CompositeNavigationProp<
@@ -152,6 +158,7 @@ function heroAmount(
 
 function WalletScreen() {
   const insets = useSafeAreaInsets();
+  const dockClearance = useDockClearance();
   const navigation = useNavigation<Nav>();
   const route = useRoute<WalletRoute>();
   const isFocused = useIsFocused();
@@ -378,11 +385,19 @@ function WalletScreen() {
             Send
           </Button>
         </View>
-        <View className="flex-1">
+        <View className="mr-2.5 flex-1">
           <Button variant="secondary" size="lg" onPress={() => navigation.navigate('Receive')}>
             Receive
           </Button>
         </View>
+        <Pressable
+          onPress={() => navigation.navigate('Scan', { from: 'wallet' })}
+          accessibilityRole="button"
+          accessibilityLabel="Scan QR code"
+          className="h-[54px] w-[54px] items-center justify-center rounded-rw-lg border-[1.5px] border-ink"
+        >
+          <ScanIcon color={p.ink.primary} size={24} />
+        </Pressable>
       </View>
       <View className="mt-4 flex-row border-b border-line px-5">
         {(['assets', 'activity'] as const).map((value) => {
@@ -423,7 +438,7 @@ function WalletScreen() {
         onRefresh={handleRefresh}
         contentContainerStyle={{
           paddingTop: insets.top + 8,
-          paddingBottom: insets.bottom + 32,
+          paddingBottom: dockClearance,
         }}
       />
       <NetworkFilterSheet

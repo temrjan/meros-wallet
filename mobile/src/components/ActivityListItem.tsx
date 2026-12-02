@@ -79,9 +79,11 @@ export function activityItems({
     if (phase === 'idle' || phase === 'loading') {
       items.push({ kind: 'activity_loading', key: 'activity-loading' });
     } else if (phase === 'loaded') {
-      // The filtered chain's history did not load: the failure line says so,
-      // and "no transactions" would be wrong.
-      const filteredChainFailed = singleChain && failures.chains.length > 0;
+      // The filtered chain's history did not load, or an error names no
+      // chain and so may be about it: the failure line says so, and "no
+      // transactions on this network" would claim more than is known.
+      const filteredChainFailed =
+        singleChain && (failures.chains.length > 0 || failures.unknown);
       if (!filteredChainFailed) {
         items.push({
           kind: 'activity_empty',

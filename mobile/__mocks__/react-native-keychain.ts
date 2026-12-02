@@ -71,7 +71,20 @@ interface QueuedError {
   value: unknown;
 }
 
-const store = new Map<string, { username: string; password: string }>();
+const store = new Map<
+  string,
+  { username: string; password: string; storage: string }
+>();
+
+/**
+ * The cipher storage the next writes land in, reported back by reads the way
+ * react-native-keychain 10 reports `storage` on Android. Defaults to the
+ * biometric-protected AES-GCM storage — a phone with a fingerprint enrolled.
+ * `__setWriteStorage('KeystoreAESGCM_NoAuth')` models a phone without one,
+ * where the library falls back to a storage with no biometric check.
+ */
+const DEFAULT_WRITE_STORAGE = 'KeystoreAESGCM';
+let writeStorage = DEFAULT_WRITE_STORAGE;
 
 /** Last options seen by `setGenericPassword` / `getGenericPassword`, per service. */
 const lastSetOptions = new Map<string, Record<string, unknown>>();
@@ -168,12 +181,13 @@ export async function setGenericPassword(
   }
   const service = svc(options);
   throwIfInvalidated(service);
-  store.set(service, { username, password });
+  const storage = writeStorage;
+  store.set(service, { username, password, storage });
   // Record the options verbatim so tests can assert on what was requested —
   // in particular the ABSENCE of `accessControl` on the PIN record, which is
   // the difference between "no system dialog" and the bug we are fixing.
   lastSetOptions.set(service, { ...(options ?? {}) } as Record<string, unknown>);
-  return { service, username, password, storage: 'mock' };
+  return { service, username, password, storage };
 }
 
 /** Options passed to the most recent `setGenericPassword` for `service`. */
@@ -204,7 +218,7 @@ export async function getGenericPassword(
     service,
     username: entry.username,
     password: entry.password,
-    storage: 'mock',
+    storage: entry.storage,
   };
 }
 
@@ -251,6 +265,12 @@ export function __resetKeychainMock(): void {
   nextBiometryType = null;
   skipCallsBeforeError = 0;
   invalidatedServices.clear();
+  writeStorage = DEFAULT_WRITE_STORAGE;
+}
+
+/** Storage for the writes that follow — see `DEFAULT_WRITE_STORAGE`. */
+export function __setWriteStorage(storage: string): void {
+  writeStorage = storage;
 }
 
 /**

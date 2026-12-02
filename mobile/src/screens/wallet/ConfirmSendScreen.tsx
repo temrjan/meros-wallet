@@ -339,7 +339,7 @@ function ConfirmSendScreen() {
     useShallow((s) => ({ refresh: s.refresh })),
   );
   const sendChainId = useMemo(() => parseRouteChainId(chainIdParam), [chainIdParam]);
-  // Same resolution as ActionRow: explicit user choice wins over OS.
+  // Same resolution as usePalette: explicit user choice wins over OS.
   const storeMode = useThemeStore((s) => s.mode);
   const osScheme = useColorScheme();
   const mode: 'light' | 'dark' =

@@ -578,6 +578,26 @@ describe('WalletScreen', () => {
         expect(texts(tree)).toContain("Couldn't load history for some networks");
       });
 
+      it('a single-network filter with no failure says that network has no transactions', async () => {
+        historyWithErrors([], tx('0xeth', 1n, new Date()));
+        setFilter('eip155:8453');
+        const tree = await mount(<WalletScreen />);
+        await press(tree, 'Activity tab');
+
+        expect(texts(tree)).toContain('No transactions on this network.');
+      });
+
+      it('a single-network filter with an error that names no chain does not claim that network is empty', async () => {
+        historyWithErrors(['explorer unavailable'], tx('0xeth', 1n, new Date()));
+        setFilter('eip155:8453');
+        const tree = await mount(<WalletScreen />);
+        await press(tree, 'Activity tab');
+
+        expect(texts(tree)).toContain("Couldn't load history for some networks");
+        expect(texts(tree)).not.toContain('No transactions on this network.');
+        expect(texts(tree)).not.toContain('Nothing here yet');
+      });
+
       it('a hidden testnet failure shows nothing', async () => {
         historyWithErrors(['Sepolia: timeout']);
         const tree = await mount(<WalletScreen />);

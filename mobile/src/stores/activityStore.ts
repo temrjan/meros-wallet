@@ -12,9 +12,12 @@
  * `networkStore.portfolioFilter` and `networkStore.showTestnets` when the
  * list is read, so a filter change never queries Rust again.
  *
- * `fetch()` semantics:
- *   - Cold start: triggered by `useFocusEffect` on first ActivityScreen focus.
- *   - Pull-to-refresh: triggered by the screen's `RefreshControl` handler.
+ * `fetch()` callers:
+ *   - `WalletScreen`: when its `Activity` segment opens, on pull-to-refresh
+ *     while it is open, and when a finished send lands there.
+ *   - `RecentActivityScreen`: when it opens and on pull-to-refresh.
+ *   - `usePendingPoll`: every 5 s while an entry is pending and the caller
+ *     allows it.
  *
  * Concurrency: a fresh `fetch()` aborts the in-flight controller from
  * a prior call. Identity-guarded setState (`get().inFlight === controller`)

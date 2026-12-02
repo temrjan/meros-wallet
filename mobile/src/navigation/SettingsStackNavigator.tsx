@@ -2,7 +2,8 @@
  * SettingsStackNavigator — Phase 3 M3 Commit 1.
  *
  * Native stack inside the Settings tab. Hosts the production
- * SettingsScreen plus DEV-only routes for `_DevHarness` and
+ * SettingsScreen, the screens it opens (`TransactionInspector`,
+ * `DelegationConsent`), plus DEV-only routes for `_DevHarness` and
  * `_ComponentsScreen`. Header is disabled globally because each
  * screen renders its own layout (Back button, header text) — a
  * stack header would double-up.
@@ -11,6 +12,7 @@
 import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import SettingsScreen from '../screens/tabs/SettingsScreen';
+import TxGuardScreen from '../screens/tabs/TxGuardScreen';
 import DelegationConsentScreen from '../screens/wallet/DelegationConsentScreen';
 import DevHarnessRoute from './DevHarnessRoute';
 import ComponentsScreenRoute from './ComponentsScreenRoute';
@@ -22,6 +24,7 @@ function SettingsStackNavigator() {
   return (
     <Stack.Navigator screenOptions={{ headerShown: false }}>
       <Stack.Screen name="SettingsMain" component={SettingsScreen} />
+      <Stack.Screen name="TransactionInspector" component={TxGuardScreen} />
       <Stack.Screen
         name="DelegationConsent"
         component={DelegationConsentScreen}
