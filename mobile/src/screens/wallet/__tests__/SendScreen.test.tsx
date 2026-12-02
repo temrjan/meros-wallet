@@ -126,6 +126,10 @@ const SAMPLE_BALANCE = {
 };
 
 const VALID_ADDRESS = '0x97beed7ff45dfe2d5802686821a0196070cf1951';
+/** An EIP-55 specification test case, and the same with its first letter's case swapped. */
+const CHECKSUMMED_ADDRESS = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
+const BROKEN_CHECKSUM_ADDRESS = '0x5AAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
+const CHECKSUM_HINT = 'Address checksum does not match — check it for a typo';
 
 function findByA11y(tree: renderer.ReactTestRenderer, label: string) {
   return tree.root.findByProps({ accessibilityLabel: label });
@@ -210,6 +214,33 @@ describe('SendScreen', () => {
     await changeText(tree, 'Recipient address', '0xabc');
     await changeText(tree, 'Amount in ETH', '0.1');
     expect(findByA11y(tree, 'Review transaction').props.disabled).toBe(true);
+  });
+
+  // The recipient check: 0x + 40 hex digits, and the EIP-55 checksum when
+  // the digits are in mixed case. A hint under the field says what is wrong.
+  it.each([
+    ['checksummed mixed case', CHECKSUMMED_ADDRESS, false, null],
+    ['all lower case', CHECKSUMMED_ADDRESS.toLowerCase(), false, null],
+    ['mixed case with one letter case swapped', BROKEN_CHECKSUM_ADDRESS, true, CHECKSUM_HINT],
+    ['not 40 hex digits', '0xabc', true, 'Invalid Ethereum address'],
+    ['empty', '', true, null],
+  ])('recipient %s (%s): Review disabled is %s, hint %s', async (_name, address, disabled, hint) => {
+    const tree = await mount();
+    await changeText(tree, 'Recipient address', address);
+    await changeText(tree, 'Amount in ETH', '0.1');
+    expect(findByA11y(tree, 'Review transaction').props.disabled).toBe(disabled);
+    const hints = tree.root.findAll(
+      n => typeof n.type === 'string' && n.props.accessibilityLabel === 'Recipient address error',
+    );
+    expect(hints.map(n => texts(n).join(''))).toEqual(hint === null ? [] : [hint]);
+  });
+
+  it('a broken checksum never reaches ConfirmSend', async () => {
+    const tree = await mount();
+    await changeText(tree, 'Recipient address', BROKEN_CHECKSUM_ADDRESS);
+    await changeText(tree, 'Amount in ETH', '0.1');
+    await press(tree, 'Review transaction');
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   it('checks insufficientFunds against the selected chain, not cross-chain totalWei', async () => {
