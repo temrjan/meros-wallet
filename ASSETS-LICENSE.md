@@ -9,7 +9,7 @@ for the **Third-Party Open-Licensed Assets** explicitly carved out below.
 Meros Wallet proprietary assets covered include, but are not limited to:
 
 - The Meros Wallet logo (split-ring "M" emblem and monogram, including `brand/icon.svg`) in any size or format
-- App icons (`ic_launcher`, iOS, Android, desktop)
+- App icons (`ic_launcher`, Android, iOS)
 - Brand imagery (marketing materials, promotional screenshots)
 - Custom illustrations and artwork created specifically for the Meros Wallet brand
 
