@@ -1,7 +1,7 @@
 /**
  * WelcomeScreen — Phase 4 M1.1.
  *
- * Entry point onboarding screen. Production layout: brand wordmark «Rustok»
+ * Entry point onboarding screen. Production layout: brand wordmark «Meros Wallet»
  * (text-only — SVG/PNG logo asset deferred к Phase 5+ polish) + dual CTA:
  * «Create а new wallet» (primary) → CreatePin → ConfirmPin; the backup
  * screens (KeepItSafe → ShowPhrase → Quiz) open as a modal only after the
@@ -55,10 +55,10 @@ function WelcomeScreen() {
     >
       <View className="items-center mb-12">
         <Text
-          className="text-ink-primary text-5xl font-bold"
+          className="text-ink-primary text-4xl font-bold text-center"
           accessibilityRole="header"
         >
-          Rustok
+          Meros Wallet
         </Text>
         <Text className="text-ink-muted text-base mt-2">
           Self-custody Ethereum wallet

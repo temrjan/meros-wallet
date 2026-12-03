@@ -300,7 +300,7 @@ describe('SettingsScreen', () => {
       link.props.onPress();
     });
     expect(mockOpenURL).toHaveBeenCalledWith(
-      'https://github.com/temrjan/rustok/blob/main/PRIVACY.md',
+      'https://github.com/temrjan/meros-wallet/blob/main/PRIVACY.md',
     );
   });
 
@@ -369,6 +369,6 @@ describe('SettingsScreen', () => {
     act(() => {
       link.props.onPress();
     });
-    expect(mockOpenURL).toHaveBeenCalledWith('https://github.com/temrjan/rustok');
+    expect(mockOpenURL).toHaveBeenCalledWith('https://github.com/temrjan/meros-wallet');
   });
 });

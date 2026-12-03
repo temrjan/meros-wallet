@@ -76,7 +76,7 @@ const RULES: readonly RuleRow[] = [
   },
   {
     key: 'never',
-    copy: 'Rustok will never ask for your phrase',
+    copy: 'Meros Wallet will never ask for your phrase',
     index: 3,
   },
 ];

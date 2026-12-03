@@ -289,7 +289,7 @@ describe('scan from the recipient field of Send', () => {
 
     expect(useNetworkStore.getState().executionChainId).toBe(1n);
     expect(screenText(tree)).toContain(
-      'QR specifies a network Rustok does not support (chain ID 424242); verify selected network before sending',
+      'QR specifies a network Meros Wallet does not support (chain ID 424242); verify selected network before sending',
     );
   });
 
@@ -358,7 +358,7 @@ describe('scan from the recipient field of Send', () => {
 
     expect(fieldValue(tree, 'Recipient address')).toBe(ADDR_1);
     expect(screenText(tree)).toContain(
-      `QR specifies a network Rustok does not support (chain ID ${'9'.repeat(16)}…); verify selected network before sending`,
+      `QR specifies a network Meros Wallet does not support (chain ID ${'9'.repeat(16)}…); verify selected network before sending`,
     );
     expect(screenText(tree).some((t) => t.includes('9'.repeat(17)))).toBe(false);
   });
@@ -370,7 +370,7 @@ describe('scan from the recipient field of Send', () => {
     await cameraReads(`ethereum:${ADDR_1}@4503599627370476`);
 
     expect(screenText(tree)).toContain(
-      'QR specifies a network Rustok does not support (chain ID 4503599627370476); verify selected network before sending',
+      'QR specifies a network Meros Wallet does not support (chain ID 4503599627370476); verify selected network before sending',
     );
   });
 

@@ -5,7 +5,7 @@
   "description": "TurboModule bridging meros-mobile-bindings into React Native via uniffi.",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/temrjan/rustok.git",
+    "url": "git+https://github.com/temrjan/meros-wallet.git",
     "directory": "packages/react-native-meros-bridge"
   },
   "main": "src/index.tsx",
