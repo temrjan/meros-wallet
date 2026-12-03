@@ -76,7 +76,7 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      # Targets must match packages/react-native-rustok-bridge/ubrn.config.yaml.
+      # Targets must match packages/react-native-meros-bridge/ubrn.config.yaml.
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android, x86_64-linux-android
@@ -96,7 +96,7 @@ jobs:
         run: npm ci
 
       - name: Build + generate uniffi React Native bindings (release profile)
-        run: npm run ubrn:android:release -w packages/react-native-rustok-bridge
+        run: npm run ubrn:android:release -w packages/react-native-meros-bridge
 
       - name: Disk space after Rust cross-compile
         run: df -h /
@@ -144,7 +144,7 @@ jobs:
           fi
           ls -lh "$APK"
           unzip -l "$APK" | grep 'lib/.*\.so$'
-          unzip -l "$APK" | grep -q 'lib/arm64-v8a/libreact-native-rustok-bridge.so'
+          unzip -l "$APK" | grep -q 'lib/arm64-v8a/libreact-native-meros-bridge.so'
           if unzip -l "$APK" | grep -q 'lib/x86_64/'; then
             echo "::error::APK unexpectedly bundles x86_64 native libraries"
             exit 1

@@ -18,7 +18,7 @@ import {
   ArrowUpRight,
   LoaderCircle,
 } from 'lucide-react-native';
-import type { TransactionHistoryEntry } from 'react-native-rustok-bridge';
+import type { TransactionHistoryEntry } from 'react-native-meros-bridge';
 import { ChainLogo } from '../ChainLogo';
 import { TransactionRow } from '../TransactionRow';
 import { mount } from '../../testing/mount';

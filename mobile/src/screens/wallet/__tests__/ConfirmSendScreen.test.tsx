@@ -31,7 +31,7 @@ import {
   EncodingErrorKind,
   RpcErrorKind,
   SendErrorKind,
-} from 'react-native-rustok-bridge';
+} from 'react-native-meros-bridge';
 import ConfirmSendScreen from '../ConfirmSendScreen';
 import { mount as sharedMount } from '../../../testing/mount';
 import { getWalletHandle } from '../../../lib/walletHandle';

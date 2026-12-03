@@ -31,7 +31,7 @@ use crate::types::{
 };
 
 /// Inputs for swap-specific rule analysis. Provided by the caller from
-/// the [`SwapQuote`](https://docs.rs/meros-core) used to build the
+/// the `meros_core::swap::SwapQuote` used to build the
 /// transaction.
 #[derive(Debug, Clone)]
 pub struct SwapAnalysisContext {

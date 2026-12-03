@@ -19,7 +19,7 @@ import {
   ActionDto,
   type VerdictDto,
   type SeverityDto,
-} from 'react-native-rustok-bridge';
+} from 'react-native-meros-bridge';
 import { Button } from '../../components/Button';
 import { Input } from '../../components/Input';
 import { PageHeader } from '../../components/PageHeader';
@@ -75,7 +75,7 @@ function verdictBannerClasses(action: ActionDto): string {
 
 // SeverityDto values match the Rust enum ordinal order (Info=0, Warning=1,
 // Danger=2, Forbidden=3). If the Rust enum is reordered, these mappings must
-// be updated. See crates/rustok-mobile-bindings/src/types.rs :: SeverityDto.
+// be updated. See crates/meros-mobile-bindings/src/types.rs :: SeverityDto.
 function severityColor(severity: SeverityDto): string {
   switch (severity) {
     case 0: // Info

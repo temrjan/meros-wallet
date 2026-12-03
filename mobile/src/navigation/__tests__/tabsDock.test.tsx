@@ -19,7 +19,7 @@ import {
   NavigationContainer,
   createNavigationContainerRef,
 } from '@react-navigation/native';
-import type { TransactionHistoryEntry } from 'react-native-rustok-bridge';
+import type { TransactionHistoryEntry } from 'react-native-meros-bridge';
 
 jest.mock('../../screens/tabs/SmartAccountSection', () => ({
   SmartAccountSection: () => null,

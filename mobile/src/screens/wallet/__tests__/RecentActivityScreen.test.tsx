@@ -12,7 +12,7 @@
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
 import { Linking, ScrollView } from 'react-native';
-import type { TransactionHistoryEntry } from 'react-native-rustok-bridge';
+import type { TransactionHistoryEntry } from 'react-native-meros-bridge';
 import RecentActivityScreen from '../RecentActivityScreen';
 import { Modal } from '../../../components/Modal';
 import { TransactionRow } from '../../../components/TransactionRow';

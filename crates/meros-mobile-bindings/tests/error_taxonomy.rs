@@ -7,7 +7,7 @@
 //!   the wrong `WalletErrorKind`).
 //! - Regression of error mapping table per commit 9 docstring.
 
-use rustok_mobile_bindings::{
+use meros_mobile_bindings::{
     BindingsError, EncodingErrorKind, TxGuardErrorKind, WalletErrorKind, WalletHandle,
     analyze_transaction,
 };
@@ -235,7 +235,7 @@ fn account_error_empty_calls_maps_to_account_kind() {
     assert!(matches!(
         err,
         BindingsError::Account {
-            kind: rustok_mobile_bindings::AccountErrorKind::EmptyCalls
+            kind: meros_mobile_bindings::AccountErrorKind::EmptyCalls
         }
     ));
 }
@@ -249,7 +249,7 @@ fn account_error_path_unavailable_maps_to_account_kind() {
     assert!(matches!(
         err,
         BindingsError::Account {
-            kind: rustok_mobile_bindings::AccountErrorKind::PathUnavailable
+            kind: meros_mobile_bindings::AccountErrorKind::PathUnavailable
         }
     ));
 }
@@ -257,7 +257,7 @@ fn account_error_path_unavailable_maps_to_account_kind() {
 #[test]
 fn delegation_error_variants_map_to_account_kinds() {
     use meros_core::account::delegation::DelegationError;
-    use rustok_mobile_bindings::AccountErrorKind;
+    use meros_mobile_bindings::AccountErrorKind;
 
     let cases: Vec<(DelegationError, AccountErrorKind)> = vec![
         (DelegationError::ChainIdZero, AccountErrorKind::ChainIdZero),
@@ -299,7 +299,7 @@ fn journal_error_not_found_maps_to_account_not_found() {
     assert!(matches!(
         err,
         BindingsError::Account {
-            kind: rustok_mobile_bindings::AccountErrorKind::NotFound
+            kind: meros_mobile_bindings::AccountErrorKind::NotFound
         }
     ));
 }

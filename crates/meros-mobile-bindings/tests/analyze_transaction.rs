@@ -5,7 +5,7 @@
 //! Verifies VerdictDto / FindingDto / ActionDto / SeverityDto /
 //! RuleCategoryDto mirror conversions are wired correctly.
 
-use rustok_mobile_bindings::{ActionDto, RuleCategoryDto, SeverityDto, analyze_transaction};
+use meros_mobile_bindings::{ActionDto, RuleCategoryDto, SeverityDto, analyze_transaction};
 
 // Neutral target — not the burn address `0x…dEaD` which some txguard
 // rules treat as a scam beacon.
