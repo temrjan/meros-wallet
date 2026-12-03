@@ -1,4 +1,4 @@
-//! Shared DTO types for communication between Rustok core (Tauri backend)
+//! Shared DTO types for communication between Meros core (Tauri backend)
 //! and the frontend (Leptos WASM).
 //!
 //! These types use only primitive Rust types (no `U256`, no `Address`) so the
@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 /// Unified balance across all chains (DTO).
 ///
-/// Maps from `rustok_core::provider::multi::UnifiedBalance`.
+/// Maps from `meros_core::provider::multi::UnifiedBalance`.
 /// The `total` field is intentionally omitted (U256) — use `approximate_total_formatted`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UnifiedBalance {

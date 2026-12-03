@@ -14,13 +14,13 @@
 //!   `VerdictDto.findings` of a preview — rule output about the
 //!   transaction, never key material.
 
-use rustok_core::account::AccountError;
-use rustok_core::account::delegation::DelegationError;
-use rustok_core::account::journal::JournalError;
-use rustok_core::keyring::KeyringError;
-use rustok_core::send::SendError;
-use rustok_core::swap::SwapError;
-use rustok_core::wallet::WalletServiceError;
+use meros_core::account::AccountError;
+use meros_core::account::delegation::DelegationError;
+use meros_core::account::journal::JournalError;
+use meros_core::keyring::KeyringError;
+use meros_core::send::SendError;
+use meros_core::swap::SwapError;
+use meros_core::wallet::WalletServiceError;
 use txguard::parser::ParseError;
 
 /// Errors returned across the mobile FFI boundary.

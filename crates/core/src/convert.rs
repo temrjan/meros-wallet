@@ -1,6 +1,6 @@
 //! DTO conversions from core/txguard types to shared frontend types.
 
-use rustok_types::{AnalysisResponse, FindingDto, SendPreviewDto, SendResponseDto};
+use meros_types::{AnalysisResponse, FindingDto, SendPreviewDto, SendResponseDto};
 use txguard::types::{Action, Finding, Severity, Verdict};
 
 use crate::explainer;
@@ -156,7 +156,7 @@ mod tests {
             failed_chain_ids: vec![],
         };
 
-        let dto: rustok_types::UnifiedBalance = core_balance.into();
+        let dto: meros_types::UnifiedBalance = core_balance.into();
         assert_eq!(dto.approximate_total_formatted, "~1 ETH");
         assert_eq!(dto.chains.len(), 1);
         assert_eq!(dto.chains[0].chain_id, 1);

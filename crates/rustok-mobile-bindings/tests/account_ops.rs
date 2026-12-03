@@ -103,7 +103,7 @@ fn call_dto_bad_data_maps_to_encoding() {
 
 #[test]
 fn operation_dto_uses_stable_status_and_path_strings() {
-    use rustok_core::account::{Operation, OperationStatus, SubmissionPath};
+    use meros_core::account::{Operation, OperationStatus, SubmissionPath};
 
     let op = Operation {
         id: "0xoperationid".into(),

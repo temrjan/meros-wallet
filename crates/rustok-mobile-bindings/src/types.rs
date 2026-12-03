@@ -1,4 +1,4 @@
-//! FFI mirror types for `rustok-core` and `txguard`.
+//! FFI mirror types for `meros-core` and `txguard`.
 //!
 //! Mobile callers receive structured records via uniffi marshalling.
 //! Numeric types that exceed JS `Number` precision (`U256` wei amounts,
@@ -75,8 +75,8 @@ pub struct ChainBalance {
     pub testnet: bool,
 }
 
-impl From<rustok_core::provider::ChainBalance> for ChainBalance {
-    fn from(b: rustok_core::provider::ChainBalance) -> Self {
+impl From<meros_core::provider::ChainBalance> for ChainBalance {
+    fn from(b: meros_core::provider::ChainBalance) -> Self {
         Self {
             chain_id: b.chain_id,
             chain_name: b.chain_name,
@@ -87,8 +87,8 @@ impl From<rustok_core::provider::ChainBalance> for ChainBalance {
     }
 }
 
-impl From<rustok_core::provider::UnifiedBalance> for UnifiedBalance {
-    fn from(b: rustok_core::provider::UnifiedBalance) -> Self {
+impl From<meros_core::provider::UnifiedBalance> for UnifiedBalance {
+    fn from(b: meros_core::provider::UnifiedBalance) -> Self {
         Self {
             total_wei: b.total.to_string(),
             approximate_total_formatted: b.approximate_total_formatted,
@@ -202,7 +202,7 @@ impl From<txguard::types::Finding> for FindingDto {
 
 /// Verdict — top-level analysis result.
 ///
-/// `simulation` field is omitted intentionally — `rustok-core` does not
+/// `simulation` field is omitted intentionally — `meros-core` does not
 /// currently populate it (txguard simulator integration deferred).
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct VerdictDto {
@@ -248,8 +248,8 @@ pub struct TransactionPreview {
     pub explanation: String,
 }
 
-impl From<rustok_core::sign::TransactionPreview> for TransactionPreview {
-    fn from(p: rustok_core::sign::TransactionPreview) -> Self {
+impl From<meros_core::sign::TransactionPreview> for TransactionPreview {
+    fn from(p: meros_core::sign::TransactionPreview) -> Self {
         Self {
             verdict: p.verdict.into(),
             gas_estimate: p.gas_estimate,
@@ -279,8 +279,8 @@ pub struct RouteDto {
     pub estimated_cost_wei: String,
 }
 
-impl From<rustok_core::router::Route> for RouteDto {
-    fn from(r: rustok_core::router::Route) -> Self {
+impl From<meros_core::router::Route> for RouteDto {
+    fn from(r: meros_core::router::Route) -> Self {
         Self {
             chain_id: r.chain_id,
             chain_name: r.chain_name,
@@ -303,8 +303,8 @@ pub struct SendPreview {
     pub explanation: String,
 }
 
-impl From<rustok_core::send::SendPreview> for SendPreview {
-    fn from(p: rustok_core::send::SendPreview) -> Self {
+impl From<meros_core::send::SendPreview> for SendPreview {
+    fn from(p: meros_core::send::SendPreview) -> Self {
         Self {
             verdict: p.verdict.into(),
             route: p.route.into(),
@@ -322,8 +322,8 @@ pub struct SendResult {
     pub chain_id: u64,
 }
 
-impl From<rustok_core::send::SendResult> for SendResult {
-    fn from(r: rustok_core::send::SendResult) -> Self {
+impl From<meros_core::send::SendResult> for SendResult {
+    fn from(r: meros_core::send::SendResult) -> Self {
         Self {
             tx_hash: format!("{:#x}", r.tx_hash),
             chain_id: r.chain_id,
@@ -351,14 +351,14 @@ pub struct SwapQuoteParams {
 }
 
 impl SwapQuoteParams {
-    /// Convert to `rustok_core::swap::QuoteParams`, validating hex/decimal
+    /// Convert to `meros_core::swap::QuoteParams`, validating hex/decimal
     /// fields.
     ///
     /// # Errors
     ///
     /// [`BindingsError::Encoding`] if any hex/decimal field is malformed.
-    pub fn into_core(self) -> Result<rustok_core::swap::QuoteParams, BindingsError> {
-        Ok(rustok_core::swap::QuoteParams {
+    pub fn into_core(self) -> Result<meros_core::swap::QuoteParams, BindingsError> {
+        Ok(meros_core::swap::QuoteParams {
             sell_token: parse_address(&self.sell_token)?,
             buy_token: parse_address(&self.buy_token)?,
             sell_amount: parse_u256(&self.sell_amount)?,
@@ -378,8 +378,8 @@ pub struct LiquiditySource {
     pub proportion: f64,
 }
 
-impl From<rustok_core::swap::LiquiditySource> for LiquiditySource {
-    fn from(s: rustok_core::swap::LiquiditySource) -> Self {
+impl From<meros_core::swap::LiquiditySource> for LiquiditySource {
+    fn from(s: meros_core::swap::LiquiditySource) -> Self {
         Self {
             name: s.name,
             proportion: s.proportion,
@@ -424,8 +424,8 @@ pub struct SwapQuote {
     pub sources: Vec<LiquiditySource>,
 }
 
-impl From<rustok_core::swap::SwapQuote> for SwapQuote {
-    fn from(q: rustok_core::swap::SwapQuote) -> Self {
+impl From<meros_core::swap::SwapQuote> for SwapQuote {
+    fn from(q: meros_core::swap::SwapQuote) -> Self {
         Self {
             provider: q.provider,
             chain_id: q.chain_id,
@@ -448,15 +448,15 @@ impl From<rustok_core::swap::SwapQuote> for SwapQuote {
 }
 
 impl SwapQuote {
-    /// Convert this FFI mirror back to a `rustok_core::swap::SwapQuote`.
+    /// Convert this FFI mirror back to a `meros_core::swap::SwapQuote`.
     /// Used by `execute_swap` and `preview_swap` when the mobile caller
     /// passes a previously-fetched quote back into the FFI.
     ///
     /// # Errors
     ///
     /// [`BindingsError::Encoding`] for any malformed hex/decimal field.
-    pub fn into_core(self) -> Result<rustok_core::swap::SwapQuote, BindingsError> {
-        Ok(rustok_core::swap::SwapQuote {
+    pub fn into_core(self) -> Result<meros_core::swap::SwapQuote, BindingsError> {
+        Ok(meros_core::swap::SwapQuote {
             provider: self.provider,
             chain_id: self.chain_id,
             slippage_bps: self.slippage_bps,
@@ -479,7 +479,7 @@ impl SwapQuote {
             sources: self
                 .sources
                 .into_iter()
-                .map(|s| rustok_core::swap::LiquiditySource {
+                .map(|s| meros_core::swap::LiquiditySource {
                     name: s.name,
                     proportion: s.proportion,
                 })
@@ -503,8 +503,8 @@ pub struct SwapPreview {
     pub total_cost_eth: String,
 }
 
-impl From<rustok_core::swap::SwapPreview> for SwapPreview {
-    fn from(p: rustok_core::swap::SwapPreview) -> Self {
+impl From<meros_core::swap::SwapPreview> for SwapPreview {
+    fn from(p: meros_core::swap::SwapPreview) -> Self {
         Self {
             quote: p.quote.into(),
             verdict: p.verdict.into(),
@@ -542,8 +542,8 @@ pub struct TransactionHistoryEntry {
     pub direction: String,
 }
 
-impl From<rustok_types::TransactionDto> for TransactionHistoryEntry {
-    fn from(t: rustok_types::TransactionDto) -> Self {
+impl From<meros_types::TransactionDto> for TransactionHistoryEntry {
+    fn from(t: meros_types::TransactionDto) -> Self {
         Self {
             tx_hash: t.tx_hash,
             chain_id: t.chain_id,
@@ -568,8 +568,8 @@ pub struct TransactionHistory {
     pub errors: Vec<String>,
 }
 
-impl From<rustok_types::TransactionHistoryDto> for TransactionHistory {
-    fn from(h: rustok_types::TransactionHistoryDto) -> Self {
+impl From<meros_types::TransactionHistoryDto> for TransactionHistory {
+    fn from(h: meros_types::TransactionHistoryDto) -> Self {
         Self {
             transactions: h
                 .transactions
@@ -595,19 +595,19 @@ pub struct CallDto {
 }
 
 impl CallDto {
-    /// Convert to `rustok_core::account::Call`, validating hex/decimal
+    /// Convert to `meros_core::account::Call`, validating hex/decimal
     /// fields.
     ///
     /// # Errors
     ///
     /// [`BindingsError::Encoding`] if any field is malformed.
-    pub fn into_core(self) -> Result<rustok_core::account::Call, BindingsError> {
+    pub fn into_core(self) -> Result<meros_core::account::Call, BindingsError> {
         let data = if self.data.is_empty() || self.data == "0x" {
             Bytes::new()
         } else {
             parse_bytes(&self.data)?
         };
-        Ok(rustok_core::account::Call {
+        Ok(meros_core::account::Call {
             to: parse_address(&self.to)?,
             value: parse_u256(&self.value_wei)?,
             data,
@@ -633,8 +633,8 @@ pub struct OperationDto {
     pub error: Option<String>,
 }
 
-impl From<rustok_core::account::Operation> for OperationDto {
-    fn from(op: rustok_core::account::Operation) -> Self {
+impl From<meros_core::account::Operation> for OperationDto {
+    fn from(op: meros_core::account::Operation) -> Self {
         Self {
             id: op.id,
             chain_id: op.chain_id,
@@ -659,12 +659,12 @@ pub struct DelegationStatusDto {
 }
 
 impl DelegationStatusDto {
-    /// Build from a core [`DelegationState`](rustok_core::account::delegation::DelegationState).
+    /// Build from a core [`DelegationState`](meros_core::account::delegation::DelegationState).
     pub fn from_core(
         chain_id: u64,
-        state: rustok_core::account::delegation::DelegationState,
+        state: meros_core::account::delegation::DelegationState,
     ) -> Self {
-        use rustok_core::account::delegation::DelegationState as S;
+        use meros_core::account::delegation::DelegationState as S;
         let (state, foreign_address) = match state {
             S::None => ("none", None),
             S::Ours => ("ours", None),

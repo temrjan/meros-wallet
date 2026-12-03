@@ -240,7 +240,7 @@ mod tests {
     use revm::bytecode::opcode;
     use revm::database_interface::EmptyDB;
 
-    /// The pinned delegate address (same constant as rustok-core pins);
+    /// The pinned delegate address (same constant as meros-core pins);
     /// for the local tests it just labels the account holding test code.
     const DELEGATE: Address = address!("a46cc63eBF4Bd77888AA327837d20b23A63a56B5");
     const ACCOUNT: Address = address!("00000000000000000000000000000000000A11CE");

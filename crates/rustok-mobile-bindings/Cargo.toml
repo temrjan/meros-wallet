@@ -1,6 +1,6 @@
 [package]
 name = "rustok-mobile-bindings"
-description = "Mobile FFI bindings for rustok-core via uniffi"
+description = "Mobile FFI bindings for meros-core via uniffi"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,8 +13,8 @@ workspace = true
 crate-type = ["staticlib", "rlib"]
 
 [dependencies]
-rustok-core = { path = "../core" }
-rustok-types = { path = "../types" }
+meros-core = { path = "../core" }
+meros-types = { path = "../types" }
 txguard = { path = "../txguard" }
 uniffi = { version = "=0.31.0", features = ["tokio"] }
 thiserror = { workspace = true }

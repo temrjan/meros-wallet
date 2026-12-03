@@ -692,7 +692,7 @@ fn serialize_u256<S: serde::Serializer>(value: &U256, serializer: S) -> Result<S
 
 // ─── DTO conversions ────────────────────────────────────────────────
 
-impl From<UnifiedBalance> for rustok_types::UnifiedBalance {
+impl From<UnifiedBalance> for meros_types::UnifiedBalance {
     fn from(b: UnifiedBalance) -> Self {
         Self {
             approximate_total_formatted: b.approximate_total_formatted,
@@ -702,7 +702,7 @@ impl From<UnifiedBalance> for rustok_types::UnifiedBalance {
     }
 }
 
-impl From<ChainBalance> for rustok_types::ChainBalance {
+impl From<ChainBalance> for meros_types::ChainBalance {
     fn from(b: ChainBalance) -> Self {
         Self {
             chain_id: b.chain_id,

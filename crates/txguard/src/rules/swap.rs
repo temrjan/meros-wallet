@@ -4,7 +4,7 @@
 //! # API surface
 //!
 //! - [`analyze_swap`] is generic over [`ParsedTransaction`]. The current
-//!   integration point is `rustok-core::swap::preview_swap`, which calls
+//!   integration point is `meros-core::swap::preview_swap`, which calls
 //!   it for swap calldata (where `parsed.action` is typically
 //!   [`TransactionAction::Unknown`] because router selectors are not
 //!   in the parser's known table). The `approval_to_known_router` rule
@@ -31,7 +31,7 @@ use crate::types::{
 };
 
 /// Inputs for swap-specific rule analysis. Provided by the caller from
-/// the [`SwapQuote`](https://docs.rs/rustok-core) used to build the
+/// the [`SwapQuote`](https://docs.rs/meros-core) used to build the
 /// transaction.
 #[derive(Debug, Clone)]
 pub struct SwapAnalysisContext {

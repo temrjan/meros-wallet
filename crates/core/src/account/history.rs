@@ -14,7 +14,7 @@
 //! shows as "pending" indefinitely — the `Dropped` transition and a
 //! reconciliation policy are intentionally out of PR-3 scope.
 
-use rustok_types::TransactionDto;
+use meros_types::TransactionDto;
 
 use super::{Operation, OperationStatus};
 use crate::explorer::format_time_ago;
