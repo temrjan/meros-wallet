@@ -2939,6 +2939,82 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8ca58f447f06ed17d5fc4043ce1b10dd205e060fb3ce5b979b8ed8e59ff3f79"
 
 [[package]]
+name = "meros"
+version = "0.1.0"
+dependencies = [
+ "alloy-network",
+ "alloy-primitives",
+ "alloy-provider",
+ "alloy-rpc-types-eth",
+ "clap",
+ "meros-core",
+ "reqwest 0.12.28",
+ "rpassword",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing-subscriber 0.3.23",
+ "txguard",
+]
+
+[[package]]
+name = "meros-api"
+version = "0.1.0"
+dependencies = [
+ "alloy-primitives",
+ "axum",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower-http",
+ "tracing",
+ "tracing-subscriber 0.3.23",
+ "txguard",
+]
+
+[[package]]
+name = "meros-core"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "alloy-chains",
+ "alloy-consensus",
+ "alloy-eips",
+ "alloy-network",
+ "alloy-primitives",
+ "alloy-provider",
+ "alloy-rpc-types-eth",
+ "alloy-signer",
+ "alloy-signer-local",
+ "alloy-sol-types",
+ "alloy-transport-http",
+ "argon2",
+ "futures",
+ "meros-types",
+ "qrcode",
+ "rand 0.8.8",
+ "reqwest 0.13.2",
+ "rusqlite",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "tracing",
+ "txguard",
+ "webpki-roots",
+ "zeroize",
+]
+
+[[package]]
+name = "meros-types"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "mime"
 version = "0.3.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4159,75 +4235,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rustok"
-version = "0.1.0"
-dependencies = [
- "alloy-network",
- "alloy-primitives",
- "alloy-provider",
- "alloy-rpc-types-eth",
- "clap",
- "reqwest 0.12.28",
- "rpassword",
- "rustok-core",
- "serde",
- "serde_json",
- "tokio",
- "tracing-subscriber 0.3.23",
- "txguard",
-]
-
-[[package]]
-name = "rustok-api"
-version = "0.1.0"
-dependencies = [
- "alloy-primitives",
- "axum",
- "serde",
- "serde_json",
- "tokio",
- "tower-http",
- "tracing",
- "tracing-subscriber 0.3.23",
- "txguard",
-]
-
-[[package]]
-name = "rustok-core"
-version = "0.1.0"
-dependencies = [
- "aes-gcm",
- "alloy-chains",
- "alloy-consensus",
- "alloy-eips",
- "alloy-network",
- "alloy-primitives",
- "alloy-provider",
- "alloy-rpc-types-eth",
- "alloy-signer",
- "alloy-signer-local",
- "alloy-sol-types",
- "alloy-transport-http",
- "argon2",
- "futures",
- "qrcode",
- "rand 0.8.8",
- "reqwest 0.13.2",
- "rusqlite",
- "rustls",
- "rustok-types",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.18",
- "tokio",
- "tracing",
- "txguard",
- "webpki-roots",
- "zeroize",
-]
-
-[[package]]
 name = "rustok-mobile-bindings"
 version = "0.1.0"
 dependencies = [
@@ -4236,8 +4243,8 @@ dependencies = [
  "alloy-rpc-types-eth",
  "alloy-signer",
  "alloy-signer-local",
- "rustok-core",
- "rustok-types",
+ "meros-core",
+ "meros-types",
  "serde_json",
  "tempfile",
  "thiserror 2.0.18",
@@ -4246,13 +4253,6 @@ dependencies = [
  "txguard",
  "uniffi",
  "zeroize",
-]
-
-[[package]]
-name = "rustok-types"
-version = "0.1.0"
-dependencies = [
- "serde",
 ]
 
 [[package]]

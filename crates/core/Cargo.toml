@@ -1,5 +1,5 @@
 [package]
-name = "rustok-core"
+name = "meros-core"
 description = "Core wallet logic — keyring, provider, router, explainer"
 version.workspace = true
 edition.workspace = true
@@ -11,7 +11,7 @@ workspace = true
 
 [dependencies]
 txguard = { path = "../txguard" }
-rustok-types = { path = "../types" }
+meros-types = { path = "../types" }
 
 # Ethereum
 alloy-primitives = { workspace = true }

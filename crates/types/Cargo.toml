@@ -1,11 +1,11 @@
 [package]
-name = "rustok-types"
+name = "meros-types"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Shared DTO types for Rustok core ↔ frontend communication"
+description = "Shared DTO types for Meros Wallet core ↔ frontend communication"
 
 [lints]
 workspace = true

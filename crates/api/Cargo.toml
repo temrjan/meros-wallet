@@ -1,5 +1,5 @@
 [package]
-name = "rustok-api"
+name = "meros-api"
 description = "HTTP API server for txguard — address security and transaction analysis"
 version.workspace = true
 edition.workspace = true

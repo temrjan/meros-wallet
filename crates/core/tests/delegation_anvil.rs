@@ -3,7 +3,7 @@
 //! Ignored by default — requires the `anvil` binary on PATH. Run with:
 //!
 //! ```sh
-//! cargo test -p rustok-core --test delegation_anvil -- --include-ignored
+//! cargo test -p meros-core --test delegation_anvil -- --include-ignored
 //! ```
 //!
 //! The pinned delegate's runtime bytecode is injected into Anvil via
@@ -19,11 +19,11 @@ use std::time::{Duration, Instant};
 
 use alloy_primitives::{Address, B256, Bytes, U256, address, keccak256};
 use alloy_signer_local::PrivateKeySigner;
-use rustok_core::account::delegate::{DELEGATE_ADDRESS, DELEGATE_CODE_HASH};
-use rustok_core::account::delegation::{Delegation, DelegationState};
-use rustok_core::account::journal::Journal;
-use rustok_core::account::{Call, Executor, OperationStatus, SubmissionPath};
-use rustok_core::provider::{Chain, MultiProvider};
+use meros_core::account::delegate::{DELEGATE_ADDRESS, DELEGATE_CODE_HASH};
+use meros_core::account::delegation::{Delegation, DelegationState};
+use meros_core::account::journal::Journal;
+use meros_core::account::{Call, Executor, OperationStatus, SubmissionPath};
+use meros_core::provider::{Chain, MultiProvider};
 
 /// Anvil dev account #0 (public, well-known foundry test key — never holds
 /// real funds).

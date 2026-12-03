@@ -200,8 +200,8 @@ async fn analyze_transaction_native_transfer_succeeds() {
 
 #[test]
 fn txguard_block_crosses_with_its_risk_score_and_reason() {
-    use rustok_core::send::SendError;
-    use rustok_core::wallet::WalletServiceError;
+    use meros_core::send::SendError;
+    use meros_core::wallet::WalletServiceError;
 
     let reason = "BLOCKED — Address 0x0000000000000000000000000000000000000bad is flagged";
     let blocked = || SendError::Blocked {
@@ -231,7 +231,7 @@ fn txguard_block_crosses_with_its_risk_score_and_reason() {
 
 #[test]
 fn account_error_empty_calls_maps_to_account_kind() {
-    let err = BindingsError::from(rustok_core::account::AccountError::EmptyCalls);
+    let err = BindingsError::from(meros_core::account::AccountError::EmptyCalls);
     assert!(matches!(
         err,
         BindingsError::Account {
@@ -242,7 +242,7 @@ fn account_error_empty_calls_maps_to_account_kind() {
 
 #[test]
 fn account_error_path_unavailable_maps_to_account_kind() {
-    let err = BindingsError::from(rustok_core::account::AccountError::PathUnavailable {
+    let err = BindingsError::from(meros_core::account::AccountError::PathUnavailable {
         path: "direct_self_call",
         reason: "test",
     });
@@ -256,7 +256,7 @@ fn account_error_path_unavailable_maps_to_account_kind() {
 
 #[test]
 fn delegation_error_variants_map_to_account_kinds() {
-    use rustok_core::account::delegation::DelegationError;
+    use meros_core::account::delegation::DelegationError;
     use rustok_mobile_bindings::AccountErrorKind;
 
     let cases: Vec<(DelegationError, AccountErrorKind)> = vec![
@@ -293,7 +293,7 @@ fn delegation_error_variants_map_to_account_kinds() {
 
 #[test]
 fn journal_error_not_found_maps_to_account_not_found() {
-    let err = BindingsError::from(rustok_core::account::journal::JournalError::NotFound(
+    let err = BindingsError::from(meros_core::account::journal::JournalError::NotFound(
         "0xabc".into(),
     ));
     assert!(matches!(
@@ -309,7 +309,7 @@ fn journal_invalid_transition_maps_to_internal_not_storage() {
     // A rejected status transition is a state-machine bug (not I/O) —
     // it must not masquerade as Wallet::Storage (review, PR-3 minor 7).
     let err = BindingsError::from(
-        rustok_core::account::journal::JournalError::InvalidTransition {
+        meros_core::account::journal::JournalError::InvalidTransition {
             id: "0x1".into(),
             from: "draft",
             to: "confirmed",

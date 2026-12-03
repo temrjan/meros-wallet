@@ -1,4 +1,4 @@
-//! Shared utility functions for rustok-core.
+//! Shared utility functions for meros-core.
 
 use alloy_primitives::U256;
 

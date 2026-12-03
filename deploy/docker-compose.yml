@@ -1,9 +1,9 @@
 services:
-  rustok-api:
+  meros-api:
     build:
       context: ..
       dockerfile: crates/api/Dockerfile
-    container_name: rustok-api
+    container_name: meros-api
     restart: unless-stopped
     ports:
       - "127.0.0.1:3000:3000"
@@ -19,7 +19,7 @@ services:
 
   caddy:
     image: caddy:2-alpine
-    container_name: rustok-caddy
+    container_name: meros-caddy
     restart: unless-stopped
     ports:
       - "80:80"

@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use alloy_primitives::Address;
-use rustok_types::{TransactionDto, TransactionHistoryDto};
+use meros_types::{TransactionDto, TransactionHistoryDto};
 
 use crate::provider::{Chain, default_proxy_base, format_wei};
 
