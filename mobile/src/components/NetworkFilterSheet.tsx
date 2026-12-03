@@ -10,7 +10,7 @@
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Check } from 'lucide-react-native';
-import type { UnifiedBalance } from 'react-native-rustok-bridge';
+import type { UnifiedBalance } from 'react-native-meros-bridge';
 import { ChainLogo } from './ChainLogo';
 import { Modal } from './Modal';
 import { Switch } from './Switch';

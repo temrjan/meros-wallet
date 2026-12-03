@@ -50,7 +50,7 @@ module.exports = {
   transformIgnorePatterns: [
     'node_modules/(?!((jest-)?react-native|@react-native|@react-navigation|nativewind|react-native-css-interop|@noble))',
   ],
-  // App.test.tsx restored in M4 C4 — `__mocks__/react-native-rustok-bridge.ts`
+  // App.test.tsx restored in M4 C4 — `__mocks__/react-native-meros-bridge.ts`
   // and `__mocks__/react-native-fs.ts` stand in for the native packages so
   // App can be rendered in the Jest environment. `jest.setup.ts` wires
   // the gesture-handler / reanimated / gorhom / safe-area mocks shipped

@@ -4,7 +4,7 @@
  *
  * The real library boots a TurboModule registry call at import time, which
  * throws outside a real React Native runtime — same pattern as the sibling
- * `react-native-fs` / `react-native-mmkv` / `react-native-rustok-bridge`
+ * `react-native-fs` / `react-native-mmkv` / `react-native-meros-bridge`
  * mocks.
  *
  * ## Surface consumed by `src/lib/unlockSecret.ts`

@@ -76,7 +76,7 @@ jest.mock('../../../lib/walletHandle', () => ({
   }),
 }));
 
-jest.mock('react-native-rustok-bridge', () => {
+jest.mock('react-native-meros-bridge', () => {
   class MockWalletError extends Error {
     inner: { kind: number };
     constructor(kind: number) {
@@ -91,7 +91,7 @@ jest.mock('react-native-rustok-bridge', () => {
   };
 });
 const { BindingsError: MockedBindingsError } = jest.requireMock(
-  'react-native-rustok-bridge',
+  'react-native-meros-bridge',
 ) as { BindingsError: { Wallet: new (kind: number) => Error } };
 
 const mockToastError = jest.fn();

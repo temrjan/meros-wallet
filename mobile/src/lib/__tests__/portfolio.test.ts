@@ -6,7 +6,7 @@
  * (5 mainnets, then Sepolia and Arbitrum Sepolia).
  */
 
-import type { ChainBalance, UnifiedBalance } from 'react-native-rustok-bridge';
+import type { ChainBalance, UnifiedBalance } from 'react-native-meros-bridge';
 import {
   assetSections,
   distribution,

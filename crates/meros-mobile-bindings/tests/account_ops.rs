@@ -6,7 +6,7 @@
 //! execute against a live chain) are covered by core's own tests and
 //! the ignored anvil suites — no network here.
 
-use rustok_mobile_bindings::{
+use meros_mobile_bindings::{
     AccountErrorKind, BindingsError, CallDto, EncodingErrorKind, OperationDto, WalletErrorKind,
     WalletHandle,
 };

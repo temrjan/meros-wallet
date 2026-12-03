@@ -57,7 +57,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
   BindingsError,
   WalletErrorKind,
-} from 'react-native-rustok-bridge';
+} from 'react-native-meros-bridge';
 import { Button, Spinner, toast } from '../../components';
 import { BIP39_ENGLISH } from '../../lib/bip39Wordlist';
 import {

@@ -18,7 +18,7 @@ import {
   NavigationContainer,
   createNavigationContainerRef,
 } from '@react-navigation/native';
-import { ActionDto } from 'react-native-rustok-bridge';
+import { ActionDto } from 'react-native-meros-bridge';
 
 jest.mock('../SettingsStackNavigator', () => ({
   __esModule: true,

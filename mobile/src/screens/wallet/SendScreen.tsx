@@ -54,7 +54,7 @@ import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import type { UnifiedBalance } from 'react-native-rustok-bridge';
+import type { UnifiedBalance } from 'react-native-meros-bridge';
 import { Button } from '../../components/Button';
 import { Modal } from '../../components/Modal';
 import { ChainLogo } from '../../components/ChainLogo';

@@ -146,7 +146,7 @@ jest.mock('../../../lib/walletHandle', () => ({
 
 const mockMnemonicAlreadyRevealed = 5;
 
-jest.mock('react-native-rustok-bridge', () => {
+jest.mock('react-native-meros-bridge', () => {
   // Class defined INSIDE factory closure — class declarations are not hoisted,
   // so referencing one at module scope from а jest.mock factory (which IS
   // hoisted) yields undefined и breaks `instanceof` checks в production code.
@@ -167,7 +167,7 @@ jest.mock('react-native-rustok-bridge', () => {
 
 // Pull the constructor out for test-side error construction.
 const { BindingsError: MockedBindingsError } = jest.requireMock(
-  'react-native-rustok-bridge',
+  'react-native-meros-bridge',
 ) as { BindingsError: { Wallet: new (kind: number) => Error & { inner: { kind: number } } } };
 
 const mockSetString = jest.fn(async (_: string): Promise<void> => undefined);

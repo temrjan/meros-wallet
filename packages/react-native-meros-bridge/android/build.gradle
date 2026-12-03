@@ -33,11 +33,11 @@ if (isNewArchitectureEnabled()) {
 }
 
 def getExtOrDefault(name) {
-  return rootProject.ext.has(name) ? rootProject.ext.get(name) : project.properties["RustokBridge_" + name]
+  return rootProject.ext.has(name) ? rootProject.ext.get(name) : project.properties["MerosBridge_" + name]
 }
 
 def getExtOrIntegerDefault(name) {
-  return rootProject.ext.has(name) ? rootProject.ext.get(name) : (project.properties["RustokBridge_" + name]).toInteger()
+  return rootProject.ext.has(name) ? rootProject.ext.get(name) : (project.properties["MerosBridge_" + name]).toInteger()
 }
 
 def supportsNamespace() {
@@ -51,7 +51,7 @@ def supportsNamespace() {
 
 android {
   if (supportsNamespace()) {
-    namespace "com.rustok.bridge"
+    namespace "com.meroswallet.bridge"
 
     sourceSets {
       main {
@@ -75,10 +75,10 @@ android {
     externalNativeBuild {
       cmake {
         // Hide internal Rust staticlib symbols (~84k exports + relocation tables)
-        // from libreact-native-rustok-bridge.so while keeping C++/JNI entry points
+        // from libreact-native-meros-bridge.so while keeping C++/JNI entry points
         // and CMakeLists.txt's 16 KB page-alignment linker flag intact.
         arguments '-DANDROID_STL=c++_shared',
-                  '-DCMAKE_SHARED_LINKER_FLAGS=-Wl,--exclude-libs,librustok_mobile_bindings.a'
+                  '-DCMAKE_SHARED_LINKER_FLAGS=-Wl,--exclude-libs,libmeros_mobile_bindings.a'
         abiFilters (*reactNativeArchitectures())
       }
     }
@@ -142,7 +142,7 @@ dependencies {
 if (isNewArchitectureEnabled()) {
   react {
     jsRootDir = file("../src/")
-    libraryName = "RustokBridge"
-    codegenJavaPackageName = "com.rustok.bridge"
+    libraryName = "MerosBridge"
+    codegenJavaPackageName = "com.meroswallet.bridge"
   }
 }

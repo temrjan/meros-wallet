@@ -13,7 +13,7 @@
  */
 
 import RNFS from 'react-native-fs';
-import { WalletHandle } from 'react-native-rustok-bridge';
+import { WalletHandle } from 'react-native-meros-bridge';
 
 let handle: WalletHandle | null = null;
 

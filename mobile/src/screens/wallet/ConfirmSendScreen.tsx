@@ -101,7 +101,7 @@ import {
   SendErrorKind,
   type FindingDto,
   type SendPreview,
-} from 'react-native-rustok-bridge';
+} from 'react-native-meros-bridge';
 import { Button } from '../../components/Button';
 import { PageHeader } from '../../components/PageHeader';
 import { Spinner } from '../../components/Spinner';

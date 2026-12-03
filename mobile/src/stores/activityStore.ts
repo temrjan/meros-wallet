@@ -38,7 +38,7 @@
 
 import { useMemo } from 'react';
 import { create } from 'zustand';
-import type { TransactionHistoryEntry } from 'react-native-rustok-bridge';
+import type { TransactionHistoryEntry } from 'react-native-meros-bridge';
 import { chainName } from '../lib/chainExplorer';
 import { parseChainKey, visibleChains } from '../lib/chains';
 import { formatWeiToEth } from '../lib/ethAmount';
