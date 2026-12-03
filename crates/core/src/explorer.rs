@@ -605,14 +605,14 @@ mod tests {
             assert_eq!(direct_hits.lock().expect("direct lock").len(), 2);
         }
 
-        // 3. Default proxy constructor resolves `https://rpc.rustokwallet.com/explorer/{slug}/api`
+        // 3. Default proxy constructor resolves `https://rpc.meroswallet.com/explorer/{slug}/api`
         //    for supported chains and `None` for Arbitrum Sepolia (421614).
         let default_proxy = ExplorerClient::proxy();
         assert_eq!(
             default_proxy
                 .resolve_api_url(&sample_chain(1, "Ethereum", "ethereum", false))
                 .as_deref(),
-            Some("https://rpc.rustokwallet.com/explorer/ethereum/api")
+            Some("https://rpc.meroswallet.com/explorer/ethereum/api")
         );
         assert!(
             default_proxy

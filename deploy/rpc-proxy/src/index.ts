@@ -1,4 +1,4 @@
-// Rustok RPC proxy — single stable TLS endpoint for Ethereum RPCs and Blockscout explorers.
+// Meros RPC proxy — single stable TLS endpoint for Ethereum RPCs and Blockscout explorers.
 // Why: Android rustls-platform-verifier (0.6.x) enforces strict OCSP revocation,
 // which fails against Let's Encrypt certs (OCSP EOL August 2025). Proxying through
 // Cloudflare gives one predictable cert with OCSP URL that mobile clients accept.
@@ -53,7 +53,7 @@ const EXPLORER_UPSTREAM: Partial<Record<ChainName, string>> = {
 const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, X-Rustok-Client",
+  "Access-Control-Allow-Headers": "Content-Type, X-Meros-Client",
   "Access-Control-Max-Age": "86400",
 };
 
@@ -234,14 +234,14 @@ export default {
     // /health
     if (parts[0] === "health") {
       return new Response(
-        JSON.stringify({ ok: true, service: "rustok-rpc-proxy" }),
+        JSON.stringify({ ok: true, service: "meros-rpc-proxy" }),
         { headers: { "Content-Type": "application/json", ...CORS_HEADERS } },
       );
     }
 
     return new Response(
       JSON.stringify({
-        service: "rustok-rpc-proxy",
+        service: "meros-rpc-proxy",
         usage: {
           rpc: "POST /rpc/{ethereum|arbitrum|base|optimism|zksync|sepolia|arbitrum-sepolia}",
           explorer: "GET /explorer/{chain}/api?module=...",

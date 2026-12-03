@@ -1,7 +1,7 @@
 //! Meros txguard HTTP API server.
 //!
 //! Provides public endpoints for address security checks and transaction analysis.
-//! Designed to power the rustokwallet.com scanner widget.
+//! Designed to power the meroswallet.com scanner widget.
 
 mod handlers;
 
@@ -31,7 +31,7 @@ async fn main() {
 
     let cors = CorsLayer::new()
         .allow_origin(AllowOrigin::list([
-            "https://rustokwallet.com".parse().expect("valid origin"),
+            "https://meroswallet.com".parse().expect("valid origin"),
             "http://localhost:3000".parse().expect("valid origin"),
             "http://localhost:4321".parse().expect("valid origin"),
         ]))
