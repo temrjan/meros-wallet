@@ -1,4 +1,4 @@
-//! Mobile FFI bindings for `rustok-core` via uniffi.
+//! Mobile FFI bindings for `meros-core` via uniffi.
 //!
 //! Exposes a stateful [`WalletHandle`] facade plus three free functions
 //! ([`generate_mnemonic`], [`analyze_transaction`], [`supported_chains`]) to
@@ -6,7 +6,7 @@
 //!
 //! # FFI boundary semantics
 //!
-//! - `Zeroizing<T>` types from `rustok-core` (mnemonics, passwords) are
+//! - `Zeroizing<T>` types from `meros-core` (mnemonics, passwords) are
 //!   converted to plain `T` at the FFI marshalling step. The mobile
 //!   language heap (JavaScript, Swift, Kotlin) is responsible for
 //!   wiping these strings after use — Rust cannot enforce zeroize past
@@ -44,17 +44,17 @@ pub use types::{
     TransactionPreview, UnifiedBalance, VerdictDto, WalletInfo,
 };
 
-/// Return static metadata for all chains configured in `rustok-core`.
+/// Return static metadata for all chains configured in `meros-core`.
 ///
 /// Preserves the canonical `default_chains()` order (`Ethereum` first) and
-/// derives `supports_eip7702` from [`rustok_core::account::delegate::supports_eip7702`].
+/// derives `supports_eip7702` from [`meros_core::account::delegate::supports_eip7702`].
 #[must_use]
 #[uniffi::export]
 pub fn supported_chains() -> Vec<ChainInfoDto> {
-    rustok_core::provider::default_chains()
+    meros_core::provider::default_chains()
         .into_iter()
         .map(|chain| ChainInfoDto {
-            supports_eip7702: rustok_core::account::delegate::supports_eip7702(chain.id),
+            supports_eip7702: meros_core::account::delegate::supports_eip7702(chain.id),
             chain_id: chain.id,
             name: chain.name,
             slug: chain.slug.to_string(),
@@ -83,7 +83,7 @@ pub fn supported_chains() -> Vec<ChainInfoDto> {
 /// complete.
 #[uniffi::export]
 pub fn generate_mnemonic() -> Result<String, BindingsError> {
-    rustok_core::keyring::LocalKeyring::random_mnemonic_phrase()
+    meros_core::keyring::LocalKeyring::random_mnemonic_phrase()
         .map(|phrase| phrase.to_string())
         .map_err(|e| {
             tracing::error!(error = ?e, "generate_mnemonic failed");

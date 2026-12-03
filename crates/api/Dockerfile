@@ -12,8 +12,8 @@ RUN mkdir -p app/src-tauri/src && \
     echo "" > app/src-tauri/src/lib.rs
 
 # Build only the API binary in release mode.
-RUN cargo build --release -p rustok-api && \
-    strip target/release/rustok-api
+RUN cargo build --release -p meros-api && \
+    strip target/release/meros-api
 
 # Stage 2: Minimal runtime
 FROM debian:bookworm-slim
@@ -22,9 +22,9 @@ RUN apt-get update && \
     apt-get install -y --no-install-recommends ca-certificates && \
     rm -rf /var/lib/apt/lists/*
 
-COPY --from=builder /app/target/release/rustok-api /usr/local/bin/rustok-api
+COPY --from=builder /app/target/release/meros-api /usr/local/bin/meros-api
 
 ENV RUST_LOG=info
 EXPOSE 3000
 
-CMD ["rustok-api"]
+CMD ["meros-api"]

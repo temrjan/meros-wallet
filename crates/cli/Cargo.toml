@@ -1,6 +1,6 @@
 [package]
-name = "rustok"
-description = "CLI for txguard and Rustok wallet"
+name = "meros"
+description = "CLI for txguard and Meros Wallet"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,7 +11,7 @@ workspace = true
 
 [dependencies]
 txguard = { path = "../txguard" }
-rustok-core = { path = "../core" }
+meros-core = { path = "../core" }
 alloy-primitives = { workspace = true }
 alloy-provider = { workspace = true }
 alloy-network = { workspace = true }

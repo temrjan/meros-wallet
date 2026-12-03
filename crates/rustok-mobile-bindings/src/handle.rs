@@ -1,4 +1,4 @@
-//! `WalletHandle` — uniffi-exported facade over `rustok-core` services.
+//! `WalletHandle` — uniffi-exported facade over `meros-core` services.
 //!
 //! Constructed once per mobile app session via [`WalletHandle::new`].
 //! Holds `Arc<WalletService>`, `Arc<MultiProvider>`, `Arc<ZeroXProvider>`,
@@ -15,15 +15,15 @@ use alloy_rpc_types_eth::TransactionRequest;
 use alloy_signer::Signer;
 use zeroize::Zeroizing;
 
-use rustok_core::account::delegation::{Delegation, DelegationError};
-use rustok_core::account::journal::Journal;
-use rustok_core::account::{Executor, delegate, history};
-use rustok_core::explorer::ExplorerClient;
-use rustok_core::http::build_http_client;
-use rustok_core::provider::MultiProvider;
-use rustok_core::sign;
-use rustok_core::swap::{self, SwapProvider, zero_x::ZeroXProvider};
-use rustok_core::wallet::WalletService;
+use meros_core::account::delegation::{Delegation, DelegationError};
+use meros_core::account::journal::Journal;
+use meros_core::account::{Executor, delegate, history};
+use meros_core::explorer::ExplorerClient;
+use meros_core::http::build_http_client;
+use meros_core::provider::MultiProvider;
+use meros_core::sign;
+use meros_core::swap::{self, SwapProvider, zero_x::ZeroXProvider};
+use meros_core::wallet::WalletService;
 
 use crate::error::{BindingsError, EncodingErrorKind, WalletErrorKind};
 use crate::types::{
@@ -852,8 +852,8 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use alloy_primitives::{Bytes, U256};
-    use rustok_core::account::{Call, SubmissionPath};
-    use rustok_core::provider::Chain;
+    use meros_core::account::{Call, SubmissionPath};
+    use meros_core::provider::Chain;
 
     use super::*;
 
@@ -1441,7 +1441,7 @@ mod tests {
             "the wiped wallet's operations must leave the journal"
         );
         // Reopening the database reads what is on disk, not a cached view.
-        let reopened = rustok_core::account::journal::Journal::open(dir.path().join("journal.db"))
+        let reopened = meros_core::account::journal::Journal::open(dir.path().join("journal.db"))
             .expect("reopen journal");
         assert!(
             reopened

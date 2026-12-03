@@ -5,5 +5,5 @@ api.rustokwallet.com {
 		X-Frame-Options "DENY"
 	}
 
-	reverse_proxy rustok-api:3000
+	reverse_proxy meros-api:3000
 }

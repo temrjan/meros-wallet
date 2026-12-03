@@ -1,4 +1,4 @@
-//! Rustok txguard HTTP API server.
+//! Meros txguard HTTP API server.
 //!
 //! Provides public endpoints for address security checks and transaction analysis.
 //! Designed to power the rustokwallet.com scanner widget.
@@ -52,7 +52,7 @@ async fn main() {
         .with_state(state);
 
     let addr = SocketAddr::from(([0, 0, 0, 0], 3000));
-    tracing::info!("rustok-api listening on {addr}");
+    tracing::info!("meros-api listening on {addr}");
 
     let listener = tokio::net::TcpListener::bind(addr)
         .await

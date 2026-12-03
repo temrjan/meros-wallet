@@ -422,7 +422,7 @@ mod tests {
     }
 
     /// BIP39 test vector shared with MetaMask, Rainbow, Phantom, etc.
-    /// If this changes, recovery phrases created by Rustok will NOT restore
+    /// If this changes, recovery phrases created by Meros Wallet will NOT restore
     /// the same account in other wallets — catastrophic for users.
     const MM_TEST_PHRASE: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
     const MM_TEST_ADDRESS: &str = "0x9858EfFD232B4033E47d90003D41EC34EcaEda94";
