@@ -70,5 +70,7 @@ Subsequent deploys are just `npx wrangler deploy`.
 
 ## Rate limiting
 
-Handled in Cloudflare Dashboard → zone `meroswallet.com` → Security → WAF →
-Rate limiting rules. Recommend 100 req/min per IP to `rpc.meroswallet.com`.
+Handled in Cloudflare Dashboard → zone `meroswallet.com` → Security → Security
+rules (Rate limiting): `20` requests per `10` seconds per IP on
+`rpc.meroswallet.com` (`Block` for `10` seconds on Cloudflare Free; ~40-request
+burst tolerance, well above the 7-chain wallet balance refresh).
