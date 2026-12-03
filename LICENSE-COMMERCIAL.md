@@ -46,7 +46,7 @@ rights arise only under a separately signed Commercial License Agreement.
 
 Contact the Licensor to discuss scope, fees, support level, and term:
 
-- **Project:** Meros Wallet (<https://meroswallet.com>)
+- **Project:** Meros Wallet (<https://github.com/temrjan/meros-wallet>)
 - **Copyright holder:** Temrjan Khasenov
 - **Contact:** <legal@meroswallet.com>
 
