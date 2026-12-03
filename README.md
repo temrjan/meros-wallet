@@ -1,23 +1,21 @@
-# Rustok
+# Meros Wallet
 
 Ethereum wallet with chain abstraction and transaction security engine.
 
-**Status:** `v1.0.0` — Android (`arm64-v8a`) + Rust workspace (`rustok-core`, `txguard`, CLI, HTTP API); iOS supported from source.
+**Status:** Android (`arm64-v8a`) + Rust workspace (`meros-core`, `txguard`, CLI, HTTP API); iOS supported from source.
 
-**Releases:** [GitHub Releases](https://github.com/temrjan/rustok/releases) | **Privacy:** [PRIVACY.md](PRIVACY.md) | **X:** [@rustokwallet](https://x.com/rustokwallet) | **Agent editions:** [github.com/rustok-org](https://github.com/rustok-org)
+**Releases:** [GitHub Releases](https://github.com/temrjan/meros-wallet/releases) | **Privacy:** [PRIVACY.md](PRIVACY.md)
 
 ---
 
 ## What is this?
 
-Rustok is a self-custody Ethereum wallet built around two ideas:
+Meros Wallet is a self-custody Ethereum wallet built around two ideas:
 
 1. **Your keys, your chains** — one seed phrase controls addresses across Ethereum, Arbitrum, Base, Optimism, and zkSync. Balance and routing are unified; you pick the chain, the wallet handles the rest.
 2. **Trust but verify** — in the app, every send is analyzed by `txguard` on the device before signing: it decodes calldata and runs security rules. The `txguard` crate also contains a `revm` simulator and a GoPlus threat-intelligence client; the self-hosted HTTP API uses the GoPlus client for address checks.
 
 The mobile app (Android + iOS) is the primary interface. A public HTTP API and CLI are available for headless txguard analysis.
-
-**2026 evolution:** the same self-custody core now ships as **a wallet for AI agents** — MCP tools with fail-closed capability gating (read / preview / execute) and a three-rung trust ladder (autonomous agent → console-approved → phone-signed). See [rustokwallet.com](https://rustokwallet.com) and the [rustok-org](https://github.com/rustok-org) repositories (`mcp`, `console`, `mobile`, `paraswap-mcp`, `uniswap`).
 
 ---
 
@@ -39,8 +37,8 @@ The mobile app (Android + iOS) is the primary interface. A public HTTP API and C
 
 Signed standalone `arm64-v8a` APKs (`v2 + v3` APK Signature Scheme) and `SHA256SUMS` are published directly:
 
-- **Direct APK + `SHA256SUMS`:** [GitHub Releases](https://github.com/temrjan/rustok/releases)
-- **Automatic updates via [Obtainium](https://github.com/ImranR98/Obtainium):** add app source URL `https://github.com/temrjan/rustok`
+- **Direct APK + `SHA256SUMS`:** [GitHub Releases](https://github.com/temrjan/meros-wallet/releases)
+- **Automatic updates via [Obtainium](https://github.com/ImranR98/Obtainium):** add app source URL `https://github.com/temrjan/meros-wallet`
 
 See [`docs/ANDROID-RELEASE.md`](docs/ANDROID-RELEASE.md) for reproducible build steps and signature/checksum verification.
 
@@ -66,14 +64,14 @@ See [`docs/ANDROID-RELEASE.md`](docs/ANDROID-RELEASE.md) for reproducible build 
 └───────────────────────────┬─────────────────────────────────┘
                             │ JS ↔ Rust Bridge
 ┌───────────────────────────▼─────────────────────────────────┐
-│          react-native-rustok-bridge                          │
+│          react-native-meros-bridge                           │
 │          (uniffi-bindgen-react-native 0.31)                 │
 └───────────────────────────┬─────────────────────────────────┘
                             │ FFI
 ┌───────────────────────────▼─────────────────────────────────┐
 │                      Rust Workspace                          │
 │  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────┐ │
-│  │ rustok-core │  │   txguard   │  │    rustok-api       │ │
+│  │ meros-core  │  │   txguard   │  │     meros-api       │ │
 │  │             │  │             │  │                     │ │
 │  │ • keyring   │  │ • parser    │  │  Axum HTTP server   │ │
 │  │ • provider  │  │ • rules     │  │  /health            │ │
@@ -84,7 +82,7 @@ See [`docs/ANDROID-RELEASE.md`](docs/ANDROID-RELEASE.md) for reproducible build 
 │  │ • convert   │  │ rules       │  │  (see deploy/)      │ │
 │  └─────────────┘  └─────────────┘  └─────────────────────┘ │
 │  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────┐ │
-│  │ rustok-cli  │  │ rustok-types│  │rustok-mobile-bindings│ │
+│  │ meros (CLI) │  │ meros-types │  │meros-mobile-bindings│ │
 │  │             │  │             │  │                     │ │
 │  │  CLI binary │  │ Shared DTOs │  │  uniffi FFI exports │ │
 │  │  (decode,   │  │  (no crypto │  │  for iOS / Android  │ │
@@ -154,10 +152,10 @@ adb reverse tcp:8081 tcp:8081
 cargo test --workspace
 
 # Build CLI
-cargo build -p rustok --release
+cargo build -p meros --release
 
 # Run API server locally
-cargo run -p rustok-api
+cargo run -p meros-api
 ```
 
 ### CLI Examples
@@ -166,13 +164,13 @@ cargo run -p rustok-api
 
 ```bash
 # Decode ERC-20 approve calldata
-rustok decode \
+meros decode \
   --to 0xdAC17F958D2ee523a2206206994597C13D831ec7 \
   --data 0x095ea7b3000000000000000000000000000000000000000000000000000000000000dead00000000000000000000000000000000000000000000000000000000000f4240
 
 # Full security analysis (parse + rules + verdict)
 # Exit codes: 0=allow, 1=warn, 2=block
-rustok analyze \
+meros analyze \
   --to 0xdAC17F958D2ee523a2206206994597C13D831ec7 \
   --data 0x095ea7b3ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
 ```
@@ -181,16 +179,16 @@ rustok analyze \
 
 ```bash
 # Generate a new encrypted wallet
-rustok wallet new --password "your-secure-password"
+meros wallet new --password "your-secure-password"
 
 # Check unified balance across Ethereum, Arbitrum, Base, Optimism, zkSync
-rustok wallet balance 0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045
+meros wallet balance 0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045
 
 # Show wallet info from keystore file
-rustok wallet info --keystore 0xabc...def.json --password "your-password"
+meros wallet info --keystore 0xabc...def.json --password "your-password"
 
 # Send ETH (txguard security check mandatory, testnet by default)
-rustok wallet send --keystore wallet.json --password "pwd" --to 0xd8dA...6045 --amount 0.1
+meros wallet send --keystore wallet.json --password "pwd" --to 0xd8dA...6045 --amount 0.1
 ```
 
 ---
@@ -226,7 +224,7 @@ rustok wallet send --keystore wallet.json --password "pwd" --to 0xd8dA...6045 --
 
 ## txguard API
 
-Public API for transaction security analysis (`rustok-api`, Axum). Self-hosted — see `deploy/`.
+Public API for transaction security analysis (`meros-api`, Axum). Self-hosted — see `deploy/`.
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
@@ -236,12 +234,12 @@ Public API for transaction security analysis (`rustok-api`, Axum). Self-hosted �
 
 ```bash
 # Check address
-curl -X POST https://your-rustok-api-host/check-address \
+curl -X POST https://your-meros-api-host/check-address \
   -H "Content-Type: application/json" \
   -d '{"address": "0xdAC17F958D2ee523a2206206994597C13D831ec7"}'
 
 # Decode transaction
-curl -X POST https://your-rustok-api-host/decode \
+curl -X POST https://your-meros-api-host/decode \
   -H "Content-Type: application/json" \
   -d '{"to": "0xdAC17F958D2ee523a2206206994597C13D831ec7", "data": "0x095ea7b3000000000000000000000000000000000000000000000000000000000000dead00000000000000000000000000000000000000000000000000000000000f4240"}'
 ```
@@ -268,7 +266,8 @@ cd mobile && npm run typecheck && npm run lint && npm run test
 ## Project Layout
 
 ```
-rustok/
+meros-wallet/
+├── brand/                           # Brand icon source (see ASSETS-LICENSE.md)
 ├── mobile/                          # React Native app (primary UI)
 │   ├── src/
 │   │   ├── screens/                 # Wallet, Send / Receive / Scan, Settings, Onboarding
@@ -282,7 +281,7 @@ rustok/
 │   └── ios/                         # Xcode project
 │
 ├── packages/
-│   └── react-native-rustok-bridge/  # uniffi JS ↔ Rust bridge package
+│   └── react-native-meros-bridge/   # uniffi JS ↔ Rust bridge package
 │
 ├── crates/                          # Rust workspace
 │   ├── txguard/                     # Transaction security engine
@@ -290,7 +289,7 @@ rustok/
 │   ├── types/                       # Shared DTOs
 │   ├── api/                         # Axum HTTP server
 │   ├── cli/                         # CLI binary
-│   └── rustok-mobile-bindings/      # uniffi FFI exports
+│   └── meros-mobile-bindings/       # uniffi FFI exports
 │
 ├── deploy/                          # Docker + Caddy + Cloudflare RPC proxy
 └── docs/                            # Android release guide, design tokens, E2E checklist, research
@@ -300,7 +299,7 @@ rustok/
 
 ## License
 
-Rustok is dual-licensed:
+Meros Wallet is dual-licensed:
 
 - **[AGPL-3.0-or-later](LICENSE)** — open source. Free for any use that complies with AGPL terms, including making source code of derivative works and network-accessible services available to users.
 - **[Commercial License](LICENSE-COMMERCIAL.md)** — available from the copyright holder for uses that cannot comply with AGPL-3.0 (e.g. closed-source Apple App Store or Google Play distribution, bundling into proprietary products).
@@ -309,7 +308,7 @@ See [`NOTICE.md`](NOTICE.md) for a summary of licensing, trademarks, and contrib
 
 ### Trademarks
 
-"Rustok" and "txguard" are trademarks of Temrjan Khasenov. Source code is AGPL-3.0, but the marks are not — see [`TRADEMARK.md`](TRADEMARK.md).
+"Meros Wallet" and "txguard" are trademarks of Temrjan Khasenov. Source code is AGPL-3.0, but the marks are not — see [`TRADEMARK.md`](TRADEMARK.md).
 
 ### Visual assets
 

@@ -124,7 +124,7 @@ function qrChainNotice(qrChainId: bigint | undefined, selected: bigint): string 
     digits.length > NOTICE_CHAIN_ID_DIGITS
       ? `${digits.slice(0, NOTICE_CHAIN_ID_DIGITS)}…`
       : digits;
-  return `QR specifies a network Rustok does not support (chain ID ${shown}); verify selected network before sending`;
+  return `QR specifies a network Meros Wallet does not support (chain ID ${shown}); verify selected network before sending`;
 }
 
 /** Ethereum mainnet: the fallback when no visible chain is healthy. */

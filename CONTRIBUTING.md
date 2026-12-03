@@ -1,6 +1,6 @@
-# Contributing to Rustok
+# Contributing to Meros Wallet
 
-Thank you for your interest in contributing to Rustok.
+Thank you for your interest in contributing to Meros Wallet.
 
 ## License of Contributions
 
@@ -9,7 +9,7 @@ distributed under the project's licensing terms:
 
 - **AGPL-3.0-or-later** for source code (see `LICENSE`).
 
-You retain copyright to your contribution. You grant the Rustok project
+You retain copyright to your contribution. You grant the Meros Wallet project
 the right to distribute your contribution under the AGPL-3.0-or-later
 open source license **and** under any commercial license the copyright
 holder may offer (see `LICENSE-COMMERCIAL.md`), to enable dual-license
@@ -21,7 +21,7 @@ If you cannot agree to this grant, please do not submit contributions.
 
 ## Developer Certificate of Origin (DCO)
 
-Rustok uses the **Developer Certificate of Origin** (DCO) version 1.1 to
+Meros Wallet uses the **Developer Certificate of Origin** (DCO) version 1.1 to
 certify the provenance of contributions. DCO is a lightweight alternative
 to a Contributor License Agreement.
 
@@ -101,7 +101,7 @@ For a series of commits, use an interactive rebase with `--signoff`.
 
 **Do not open public issues for security vulnerabilities.**
 
-Report privately to <security@rustokwallet.com>.
+Report privately to <security@meroswallet.com>.
 
 ---
 

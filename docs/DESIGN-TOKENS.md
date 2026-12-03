@@ -1,4 +1,4 @@
-# Design Tokens — Rustok mobile
+# Design Tokens — Meros Wallet mobile
 
 > Single source of truth for visual values across the React Native app.
 > Established in Phase 3 M1 (2026-05-04, commits `4b1e641` + `2ccee00`),

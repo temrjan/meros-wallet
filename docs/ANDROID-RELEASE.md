@@ -1,6 +1,6 @@
 # Android Release Guide
 
-Production Android releases of Rustok (`applicationId = "com.rustok"`) ship as a standalone `arm64-v8a` APK signed locally with an offline app-signing key (`v2 + v3` signature schemes) alongside `SHA256SUMS`.
+Production Android releases of Meros Wallet (`applicationId = "com.meroswallet"`) ship as a standalone `arm64-v8a` APK signed locally with an offline app-signing key (`v2 + v3` signature schemes) alongside `SHA256SUMS`.
 
 Release builds and signing keys are kept strictly offline on the maintainer's workstation — no signing keys or keystore passwords are stored in GitHub Secrets.
 
@@ -8,8 +8,8 @@ Release builds and signing keys are kept strictly offline on the maintainer's wo
 
 ## 1. Distribution Channels
 
-- **GitHub Releases (`temrjan/rustok`)** — canonical `rustok-v<version>-arm64-v8a.apk` + `SHA256SUMS`.
-- **Obtainium** — automatic verified updates directly from `https://github.com/temrjan/rustok`.
+- **GitHub Releases (`temrjan/meros-wallet`)** — canonical `meros-wallet-v<version>-arm64-v8a.apk` + `SHA256SUMS`.
+- **Obtainium** — automatic verified updates directly from `https://github.com/temrjan/meros-wallet`.
 
 Because Android enforces signing-certificate continuity across in-place upgrades across all channels, **the app-signing keystore is permanent**: losing it prevents users from updating without uninstalling. Maintain an encrypted offline backup before publishing the first release.
 
@@ -24,9 +24,9 @@ mkdir -p ~/Keys
 chmod 700 ~/Keys
 
 keytool -genkeypair -v \
-  -keystore ~/Keys/rustok-app-signing.keystore \
+  -keystore ~/Keys/meros-app-signing.keystore \
   -storetype PKCS12 \
-  -alias rustok \
+  -alias meros \
   -keyalg RSA \
   -keysize 4096 \
   -validity 10000
@@ -36,8 +36,8 @@ Record the SHA-256 certificate fingerprint so users and catalogs can verify futu
 
 ```bash
 keytool -list -v \
-  -keystore ~/Keys/rustok-app-signing.keystore \
-  -alias rustok | grep SHA256
+  -keystore ~/Keys/meros-app-signing.keystore \
+  -alias meros | grep SHA256
 ```
 
 ### 2.2 Configure `mobile/android/keystore.properties`
@@ -58,10 +58,10 @@ Requires Node.js >= 22.11, Rust (`aarch64-linux-android` and `x86_64-linux-andro
 1. **Build the Rust FFI bridge in release profile** (`--release` keeps `overflow-checks = true` from root `Cargo.toml` and strips internal staticlib symbols via `--exclude-libs`):
 
    ```bash
-   npm run ubrn:android:release -w packages/react-native-rustok-bridge
+   npm run ubrn:android:release -w packages/react-native-meros-bridge
    ```
 
-   > Always run `ubrn:android:release` before a release Gradle build so CMake links an optimized `librustok_mobile_bindings.a` rather than a debug staticlib left by `ubrn:android`.
+   > Always run `ubrn:android:release` before a release Gradle build so CMake links an optimized `libmeros_mobile_bindings.a` rather than a debug staticlib left by `ubrn:android`.
 
 2. **Assemble and sign the standalone `arm64-v8a` APK**:
 
@@ -70,7 +70,7 @@ Requires Node.js >= 22.11, Rust (`aarch64-linux-android` and `x86_64-linux-andro
    JAVA_HOME=/path/to/jdk-17 ./gradlew assembleRelease \
      -PreactNativeArchitectures=arm64-v8a \
      -PversionCode=1 \
-     -PversionName=1.0.0 \
+     -PversionName=2.0.0 \
      --no-daemon
    ```
 
@@ -104,11 +104,11 @@ unzip -l "$APK" | grep 'lib/.*\.so$'
 Generate the release artifact name and checksum file:
 
 ```bash
-cp "$APK" rustok-v1.0.0-arm64-v8a.apk
-sha256sum rustok-v1.0.0-arm64-v8a.apk > SHA256SUMS
+cp "$APK" meros-wallet-v2.0.0-arm64-v8a.apk
+sha256sum meros-wallet-v2.0.0-arm64-v8a.apk > SHA256SUMS
 ```
 
-Install `rustok-v1.0.0-arm64-v8a.apk` on a physical Android device (`adb install -r rustok-v1.0.0-arm64-v8a.apk`) and complete live smoke testing (wallet creation/import, single-prompt PIN unlock, RPC proxy toggle, and Sepolia transfer) before uploading `rustok-v1.0.0-arm64-v8a.apk` and `SHA256SUMS` to GitHub Releases.
+Install `meros-wallet-v2.0.0-arm64-v8a.apk` on a physical Android device (`adb install -r meros-wallet-v2.0.0-arm64-v8a.apk`) and complete live smoke testing (wallet creation/import, single-prompt PIN unlock, RPC proxy toggle, and Sepolia transfer) before uploading `meros-wallet-v2.0.0-arm64-v8a.apk` and `SHA256SUMS` to GitHub Releases.
 
 ---
 
@@ -121,5 +121,5 @@ Install `rustok-v1.0.0-arm64-v8a.apk` on a physical Android device (`adb install
 ## 6. Supported Architectures
 
 - **Production standalone APK:** `arm64-v8a` (64-bit ARM devices, Android 7.0+ / `minSdkVersion 24`).
-- **Emulator development:** `x86_64` remains configured in `packages/react-native-rustok-bridge/ubrn.config.yaml` and `mobile/android/gradle.properties` for local Android Emulator runs.
+- **Emulator development:** `x86_64` remains configured in `packages/react-native-meros-bridge/ubrn.config.yaml` and `mobile/android/gradle.properties` for local Android Emulator runs.
 - 32-bit Android ABIs (`armeabi-v7a`, `x86`) are not supported.

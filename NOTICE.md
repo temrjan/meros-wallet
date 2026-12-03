@@ -1,4 +1,4 @@
-# Rustok Notice
+# Meros Wallet Notice
 
 ## Copyright
 
@@ -6,7 +6,7 @@ Copyright (c) 2025-2026 Temrjan Khasenov. All rights reserved.
 
 ## Dual License
 
-Rustok is dual-licensed:
+Meros Wallet is dual-licensed:
 
 - **GNU Affero General Public License v3.0 or later** — see `LICENSE`.
   Default for all source code in this repository.
@@ -15,11 +15,11 @@ Rustok is dual-licensed:
   obligations (for example, closed-source mobile app store distribution).
 
 Unless you have signed a Commercial License Agreement with the copyright
-holder, your use of Rustok is governed by AGPL-3.0-or-later.
+holder, your use of Meros Wallet is governed by AGPL-3.0-or-later.
 
 ## Trademarks
 
-"Rustok" and "txguard" are trademarks of Temrjan Khasenov.
+"Meros Wallet" and "txguard" are trademarks of Temrjan Khasenov.
 See `TRADEMARK.md` for the trademark policy.
 
 Third-party blockchain network names and logos (including Ethereum, Arbitrum,
@@ -29,11 +29,11 @@ endorsement or affiliation.
 
 ## Visual Assets and Third-Party Open-Licensed Assets
 
-Rustok proprietary logos, app icons, and brand imagery are licensed separately
+Meros Wallet proprietary logos, app icons, and brand imagery are licensed separately
 from source code under `ASSETS-LICENSE.md`.
 
 Third-party visual and typographic assets bundled in `mobile/` are explicitly
-carved out from Rustok's proprietary asset reservation and remain governed by
+carved out from Meros Wallet's proprietary asset reservation and remain governed by
 their upstream open licenses (see `ASSETS-LICENSE.md` for full notices):
 
 - **`Noto Serif`** (`mobile/assets/fonts/NotoSerif-{Regular,Medium,SemiBold}.ttf`):
@@ -50,12 +50,12 @@ their upstream open licenses (see `ASSETS-LICENSE.md` for full notices):
 Contributions are accepted under the Developer Certificate of Origin
 (DCO). See `CONTRIBUTING.md`.
 
-By contributing, you grant the Rustok project the right to distribute
+By contributing, you grant the Meros Wallet project the right to distribute
 your contribution under both the AGPL-3.0-or-later open source license
 and any commercial license the copyright holder may offer.
 
 ## Third-Party Software
 
-Rustok depends on open source libraries listed in `Cargo.lock` and
+Meros Wallet depends on open source libraries listed in `Cargo.lock` and
 `package-lock.json`. Rust license compliance is enforced via `cargo deny check`
 using the policy in `deny.toml`.

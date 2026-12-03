@@ -1,8 +1,8 @@
-# Rustok Commercial License
+# Meros Wallet Commercial License
 
 Copyright (c) 2025-2026 Temrjan Khasenov. All rights reserved.
 
-This document describes the **commercial licensing option** for the Rustok
+This document describes the **commercial licensing option** for the Meros Wallet
 software (the "Software"), available in addition to the open source
 **GNU Affero General Public License v3.0 or later** ("AGPL-3.0-or-later")
 terms provided in the `LICENSE` file.
@@ -11,7 +11,7 @@ terms provided in the `LICENSE` file.
 
 ## Why This License Exists
 
-Rustok is dual-licensed:
+Meros Wallet is dual-licensed:
 
 1. **Open source — AGPL-3.0-or-later.** Free for any use that complies
    with AGPL terms, including the obligation to make source code of
@@ -22,8 +22,8 @@ Rustok is dual-licensed:
    including but not limited to:
    - Distribution through Apple App Store or Google Play as a
      closed-source binary.
-   - Bundling Rustok into a proprietary product.
-   - Offering a network service built on Rustok without releasing the
+   - Bundling Meros Wallet into a proprietary product.
+   - Offering a network service built on Meros Wallet without releasing the
      modified source to users.
 
 ---
@@ -46,9 +46,9 @@ rights arise only under a separately signed Commercial License Agreement.
 
 Contact the Licensor to discuss scope, fees, support level, and term:
 
-- **Project:** Rustok (<https://rustokwallet.com>)
+- **Project:** Meros Wallet (<https://github.com/temrjan/meros-wallet>)
 - **Copyright holder:** Temrjan Khasenov
-- **Contact:** <legal@rustokwallet.com>
+- **Contact:** <legal@meroswallet.com>
 
 ---
 

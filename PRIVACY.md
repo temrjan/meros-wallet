@@ -1,8 +1,8 @@
-# Privacy Policy — Rustok Wallet (`com.rustok`)
+# Privacy Policy — Meros Wallet (`com.meroswallet`)
 
-**Effective date:** December 1, 2026
+**Effective date:** December 3, 2026
 
-Rustok (`com.rustok`, source code at [`github.com/temrjan/rustok`](https://github.com/temrjan/rustok)) is a non-custodial Ethereum wallet for Android and iOS, built on an open-source Rust core (`AGPL-3.0-or-later`).
+Meros Wallet (`com.meroswallet`, source code at [`github.com/temrjan/meros-wallet`](https://github.com/temrjan/meros-wallet)) is a non-custodial Ethereum wallet for Android and iOS, built on an open-source Rust core (`AGPL-3.0-or-later`).
 
 ---
 
@@ -41,7 +41,7 @@ To read balances and transaction history and to broadcast signed transactions, t
 4. **Explorer links:**
    Tapping a transaction, or `Older transactions` on the `Recent activity` screen, opens the network's block explorer website (for example Etherscan) in your browser. That website sees your IP address and the transaction or address you open; this traffic does not go through `Proxy routing`.
 5. **Pre-sign security scan (`txguard`):**
-   In the mobile app, `txguard` decodes calldata and evaluates security rules locally on-device. (If you run the standalone `rustok-api` / CLI address-check command from source, queried contract addresses are checked against the GoPlus Security API.)
+   In the mobile app, `txguard` decodes calldata and evaluates security rules locally on-device. (If you run the standalone `meros-api` / CLI address-check command from source, queried contract addresses are checked against the GoPlus Security API.)
 
 ---
 
@@ -56,11 +56,17 @@ To read balances and transaction history and to broadcast signed transactions, t
 
 ## 5. Deleting Local Data
 
-Uninstalling Rustok (or clearing app storage in system settings) permanently deletes all local encrypted keystores, PIN records, preferences, and the local operation journal from your device. Back up your 12-word recovery phrase offline before uninstalling.
+Uninstalling Meros Wallet (or clearing app storage in system settings) permanently deletes all local encrypted keystores, PIN records, preferences, and the local operation journal from your device. Back up your 12-word recovery phrase offline before uninstalling.
 
 ---
 
-## 6. Contact
+## 6. Legacy App (`com.rustok`)
 
-- Privacy questions: <privacy@rustokwallet.com>
-- Security reports: <security@rustokwallet.com>
+Earlier releases distributed under the legacy Android application ID `com.rustok` use the same on-device security model and route optional proxy traffic through `https://rpc.rustokwallet.com` while that transition hostname remains active. All no-logging and Cloudflare visibility disclosures in Section 3 apply identically to that endpoint.
+
+---
+
+## 7. Contact
+
+- Privacy questions: <privacy@meroswallet.com>
+- Security reports: <security@meroswallet.com>

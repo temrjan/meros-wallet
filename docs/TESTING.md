@@ -6,8 +6,8 @@ Run it on an Android phone with a test build of the app and Sepolia test ETH.
 
 ## Before you start
 
-- **The app id.** Every build of this repository uses the application id `com.rustok`. A test build installed over a real Rustok wallet **replaces** it. To keep the real wallet, give the test build its own application id at build time (for example an `applicationIdSuffix` set from a local, uncommitted Gradle init script), or use a phone without the real wallet.
-- **Biometrics.** Step 5 changes the fingerprints enrolled on the phone. That also stops fingerprint unlock in other apps, including a real Rustok wallet on the same phone: know its PIN before you start.
+- **The app id.** Every build of this repository uses the application id `com.meroswallet`. A test build installed over a real Meros Wallet installation **replaces** it. To keep the real wallet, give the test build its own application id at build time (for example an `applicationIdSuffix` set from a local, uncommitted Gradle init script), or use a phone without the real wallet.
+- **Biometrics.** Step 5 changes the fingerprints enrolled on the phone. That also stops fingerprint unlock in other apps, including a real Meros Wallet installation on the same phone: know its PIN before you start.
 - **Sepolia ETH.** A public Sepolia faucet, for example <https://cloud.google.com/application/web3/faucet/ethereum/sepolia>.
 
 ## Checklist
