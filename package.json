@@ -1,5 +1,5 @@
 {
-  "name": "rustok-monorepo",
+  "name": "meros-wallet-monorepo",
   "private": true,
   "workspaces": [
     "mobile",

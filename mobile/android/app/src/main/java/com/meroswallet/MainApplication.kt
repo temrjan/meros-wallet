@@ -1,4 +1,4 @@
-package com.rustok
+package com.meroswallet
 
 import android.app.Application
 import com.facebook.react.PackageList
@@ -6,7 +6,7 @@ import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
 import com.facebook.react.ReactNativeApplicationEntryPoint.loadReactNative
 import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
-import com.rustok.scanner.QrScannerPackage
+import com.meroswallet.scanner.QrScannerPackage
 
 class MainApplication : Application(), ReactApplication {
 

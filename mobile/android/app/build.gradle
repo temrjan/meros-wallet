@@ -119,9 +119,9 @@ android {
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
 
-    namespace "com.rustok"
+    namespace "com.meroswallet"
     defaultConfig {
-        applicationId "com.rustok"
+        applicationId "com.meroswallet"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         // Overridable via -PversionCode / -PversionName. Must increase
@@ -182,7 +182,7 @@ dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
 
-    // QR scanner (`com.rustok.scanner`): CameraX for the preview and frames,
+    // QR scanner (`com.meroswallet.scanner`): CameraX for the preview and frames,
     // ZXing core to decode them. No Google Play services or ML Kit — the
     // release workflow fails if any of those reach releaseRuntimeClasspath.
     implementation("androidx.camera:camera-core:1.4.2")

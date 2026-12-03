@@ -1,7 +1,7 @@
 /**
  * QrScannerView — the JS side of the Android camera view that reads QR codes.
  *
- * On Android the native view is `com.rustok.scanner.QrScannerViewManager`
+ * On Android the native view is `com.meroswallet.scanner.QrScannerViewManager`
  * (CameraX preview, ZXing decoding). Where it is not registered — any other
  * platform, or a build without it — the scan screen must still work, so
  * nothing here touches the native component unless

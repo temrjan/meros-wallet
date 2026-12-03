@@ -129,7 +129,7 @@ const keychain = Keychain as unknown as {
 };
 
 /** The biometric record's service — `SERVICE` in `unlockSecret.ts`. */
-const BIOMETRIC = 'com.rustok.unlock';
+const BIOMETRIC = 'com.meroswallet.unlock';
 const PIN_STEP = 'Your PIN is needed to show your recovery phrase.';
 const WORDS = 'Your recovery phrase';
 const RESET_TO_TABS = {
@@ -195,7 +195,7 @@ function pressBack(): boolean | null | undefined {
 }
 
 async function seedRecord(): Promise<void> {
-  await Keychain.setGenericPassword('rustok-unlock-user', mockWalletSecret, {
+  await Keychain.setGenericPassword('meroswallet-unlock-user', mockWalletSecret, {
     service: BIOMETRIC,
   });
 }
@@ -394,7 +394,7 @@ describe('a record the no-PIN path must not trust', () => {
   });
 
   it('a malformed record: PIN step', async () => {
-    await Keychain.setGenericPassword('rustok-unlock-user', 'NOT-A-SECRET', {
+    await Keychain.setGenericPassword('meroswallet-unlock-user', 'NOT-A-SECRET', {
       service: BIOMETRIC,
     });
     const tree = await mount();
