@@ -1,5 +1,5 @@
 /**
- * Rustok Wallet — mobile app shell.
+ * Meros Wallet — mobile app shell.
  *
  * Provider stack (outermost → innermost):
  *   ThemeProvider             — pushes themeStore.mode to NativeWind

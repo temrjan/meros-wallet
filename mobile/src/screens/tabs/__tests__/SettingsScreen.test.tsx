@@ -329,7 +329,7 @@ describe('SettingsScreen', () => {
   describe('About → Version', () => {
     const modules = NativeModules as Record<string, unknown>;
     afterEach(() => {
-      delete modules.RustokAppInfo;
+      delete modules.MerosAppInfo;
     });
 
     async function shownVersion(): Promise<unknown> {
@@ -346,7 +346,7 @@ describe('SettingsScreen', () => {
 
     it('shows the installed version from the native module as "name (code)"', async () => {
       // A value package.json does not hold: the screen must show the module's answer.
-      modules.RustokAppInfo = {
+      modules.MerosAppInfo = {
         getVersion: jest.fn(async () => ({ versionName: '1.1.0-test.d9e0237', versionCode: 2 })),
       };
       expect(await shownVersion()).toBe('1.1.0-test.d9e0237 (2)');

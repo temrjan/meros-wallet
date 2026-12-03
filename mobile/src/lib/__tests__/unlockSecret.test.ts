@@ -66,7 +66,7 @@ interface KeychainMockApi {
   ): Promise<unknown>;
 }
 
-const SERVICE = 'com.rustok.unlock';
+const SERVICE = 'com.meroswallet.unlock';
 
 let mod: typeof UnlockSecretModule;
 let mock: KeychainMockApi;
@@ -175,7 +175,7 @@ describe('retrieveUnlockSecret', () => {
   test('f. format validation — malformed mock password → kind=unknown + "unexpected shape"', async () => {
     // Bypass `unlockSecret.getOrCreate` to land an intentionally bad payload
     // in the mock store (production wrapper never writes such a value).
-    await mock.setGenericPassword('rustok-unlock-user', 'NOT-HEX-AT-ALL', {
+    await mock.setGenericPassword('meroswallet-unlock-user', 'NOT-HEX-AT-ALL', {
       service: SERVICE,
     });
     await expect(mod.retrieveUnlockSecret()).rejects.toMatchObject({
@@ -194,7 +194,7 @@ describe('retrieveBiometricUnlockSecret', () => {
 
   async function seed(storage: string, password = SECRET_HEX): Promise<void> {
     mock.__setWriteStorage(storage);
-    await mock.setGenericPassword('rustok-unlock-user', password, { service: SERVICE });
+    await mock.setGenericPassword('meroswallet-unlock-user', password, { service: SERVICE });
   }
 
   test.each(['KeystoreAESGCM', 'KeystoreRSAECB'])(

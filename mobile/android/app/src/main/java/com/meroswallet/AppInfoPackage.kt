@@ -1,4 +1,4 @@
-package com.rustok
+package com.meroswallet
 
 import com.facebook.react.BaseReactPackage
 import com.facebook.react.bridge.NativeModule

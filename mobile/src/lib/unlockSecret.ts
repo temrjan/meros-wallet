@@ -24,10 +24,10 @@ import { xchacha20poly1305 } from '@noble/ciphers/chacha.js';
 import { deriveKek, generateKekSaltHex } from './pinKek';
 
 /** Stable service identifier — DO NOT change without a migration plan. */
-const SERVICE = 'com.rustok.unlock';
+const SERVICE = 'com.meroswallet.unlock';
 
 /** Username field is unused but required by the keychain API. */
-const USERNAME = 'rustok-unlock-user';
+const USERNAME = 'meroswallet-unlock-user';
 
 /** 32 bytes (256 bit) → 64 hex chars (satisfies Rust `MIN_PASSWORD_LEN=8`). */
 const SECRET_BYTES = 32;
@@ -43,7 +43,7 @@ const SET_OPTIONS = {
 // Exclude DEVICE_CREDENTIAL (`*_OR_DEVICE_PASSCODE`) on read: otherwise Android
 // BiometricPrompt replaces the negative button with the OS lock-screen PIN
 // fallback ("Use PIN" -> global phone passcode) instead of dismissing the
-// biometric sheet to reveal Rustok's own 6-digit app PIN pad.
+// biometric sheet to reveal Meros Wallet's own 6-digit app PIN pad.
 const GET_OPTIONS = {
   service: SERVICE,
   accessControl: Keychain.ACCESS_CONTROL.BIOMETRY_CURRENT_SET,
@@ -440,9 +440,9 @@ export async function hasUnlockSecret(): Promise<boolean> {
  * ------------------------------------------------------------------ */
 
 /** Own service — the biometric record keeps `SERVICE` untouched. */
-const PIN_SERVICE = 'com.rustok.unlock.pin';
+const PIN_SERVICE = 'com.meroswallet.unlock.pin';
 
-const PIN_USERNAME = 'rustok-unlock-pin-user';
+const PIN_USERNAME = 'meroswallet-unlock-pin-user';
 
 /**
  * `WHEN_UNLOCKED_THIS_DEVICE_ONLY`: readable only while the screen is
