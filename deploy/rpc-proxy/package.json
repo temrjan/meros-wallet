@@ -1,5 +1,5 @@
 {
-  "name": "rustok-rpc-proxy",
+  "name": "meros-rpc-proxy",
   "version": "0.1.0",
   "private": true,
   "scripts": {
