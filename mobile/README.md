@@ -1,6 +1,6 @@
-# rustok-mobile
+# Meros Wallet Mobile
 
-React Native 0.85.2 client for the Rustok self-custody Ethereum wallet (`com.rustok`). Communicates with the Rust workspace (`crates/core` + `crates/txguard`) via `packages/react-native-rustok-bridge` (`uniffi-bindgen-react-native`).
+React Native 0.85.2 client for the Meros Wallet self-custody Ethereum wallet (`com.meroswallet`). Communicates with the Rust workspace (`crates/core` + `crates/txguard`) via `packages/react-native-meros-bridge` (`uniffi-bindgen-react-native`).
 
 See [`../docs/DESIGN-TOKENS.md`](../docs/DESIGN-TOKENS.md) for the design-token reference and [`../docs/ANDROID-RELEASE.md`](../docs/ANDROID-RELEASE.md) for Android release build and signing instructions.
 
@@ -37,7 +37,7 @@ Keep the repository checkout on an ASCII-only path (Android Gradle Plugin reject
 ```bash
 # 1. Install workspace dependencies + build debug Rust bridge bindings (from repo root)
 npm install
-npm run ubrn:android -w packages/react-native-rustok-bridge
+npm run ubrn:android -w packages/react-native-meros-bridge
 
 # 2. Start Metro bundler
 cd mobile
@@ -58,8 +58,8 @@ adb reverse tcp:8081 tcp:8081
 To force a cold start on device:
 
 ```bash
-adb shell am force-stop com.rustok
-adb shell am start -W com.rustok/.MainActivity
+adb shell am force-stop com.meroswallet
+adb shell am start -W com.meroswallet/.MainActivity
 ```
 
 ## Local pre-commit gates
@@ -86,7 +86,7 @@ The app has 4 lifecycle phases (`loading | no_wallet | locked | unlocked`) drive
 
 ## Bridge surface
 
-`packages/react-native-rustok-bridge` exports `WalletHandle` (`crates/rustok-mobile-bindings`), wired via `src/lib/walletHandle.ts`:
+`packages/react-native-meros-bridge` exports `WalletHandle` (`crates/meros-mobile-bindings`), wired via `src/lib/walletHandle.ts`:
 
 - Lifecycle & balance: `hasWallet`, `isWalletUnlocked`, `createWalletWithMnemonic`, `importWalletFromMnemonic`, `revealMnemonicForOnboarding`, `unlockWallet`, `lockWallet`, `getCurrentAddress`, `getWalletBalance`, `getWalletQrSvg`
 - Chain & routing: `getChainId`, `setChainId`, `getPrimaryChainId`, `setProxyEnabled` (7 networks: Ethereum, Arbitrum One, Base, Optimism, zkSync Era, and the Sepolia and Arbitrum Sepolia testnets)
@@ -97,4 +97,4 @@ The app has 4 lifecycle phases (`loading | no_wallet | locked | unlocked`) drive
 - **Android release guide:** [`../docs/ANDROID-RELEASE.md`](../docs/ANDROID-RELEASE.md)
 - **Design tokens:** [`../docs/DESIGN-TOKENS.md`](../docs/DESIGN-TOKENS.md)
 - **E2E test checklist:** [`../docs/TESTING.md`](../docs/TESTING.md)
-- **CI:** <https://github.com/temrjan/rustok/actions>
+- **CI:** <https://github.com/temrjan/meros-wallet/actions>

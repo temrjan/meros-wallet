@@ -1,29 +1,29 @@
-# Rustok Assets License
+# Meros Wallet Assets License
 
 ## Scope
 
-This document covers the **Rustok brand and proprietary visual assets** of the
-Rustok project, which are licensed **separately from the source code**, except
+This document covers the **Meros Wallet brand and proprietary visual assets** of the
+Meros Wallet project, which are licensed **separately from the source code**, except
 for the **Third-Party Open-Licensed Assets** explicitly carved out below.
 
-Rustok proprietary assets covered include, but are not limited to:
+Meros Wallet proprietary assets covered include, but are not limited to:
 
-- The Rustok logo (3D amber Ethereum diamond and Rustok monogram) in any size or format
+- The Meros Wallet logo (split-ring "M" emblem and monogram, including `brand/icon.svg`) in any size or format
 - App icons (`ic_launcher`, iOS, Android, desktop)
 - Brand imagery (marketing materials, promotional screenshots)
-- Custom illustrations and artwork created specifically for the Rustok brand
+- Custom illustrations and artwork created specifically for the Meros Wallet brand
 
 ---
 
-## License for Rustok Proprietary Brand Assets
+## License for Meros Wallet Proprietary Brand Assets
 
 Copyright (c) 2025-2026 Temrjan Khasenov. All rights reserved.
 
-**Rustok proprietary brand assets are NOT licensed under AGPL-3.0-or-later.**
+**Meros Wallet proprietary brand assets are NOT licensed under AGPL-3.0-or-later.**
 
-All rights to Rustok proprietary brand assets are reserved. You may not copy,
+All rights to Meros Wallet proprietary brand assets are reserved. You may not copy,
 modify, distribute, publicly display, or prepare derivative works based on
-Rustok proprietary brand assets without prior written permission from
+Meros Wallet proprietary brand assets without prior written permission from
 Temrjan Khasenov.
 
 ---
@@ -79,7 +79,7 @@ licenses:
   (Ethereum, Arbitrum, Base, Optimism, ZKsync) are trademarks or brand marks of
   their respective owners. They are displayed strictly for Nominative Fair Use
   to identify supported blockchain networks and do not imply endorsement,
-  sponsorship, or affiliation with Rustok.
+  sponsorship, or affiliation with Meros Wallet.
 
 ---
 
@@ -87,17 +87,17 @@ licenses:
 
 - `LICENSE` (AGPL-3.0-or-later) covers source code and text artifacts:
   `.rs`, `.ts`, `.tsx`, `.toml`, `.md`, build scripts, configuration.
-- `ASSETS-LICENSE.md` (this file) covers Rustok proprietary brand assets and
+- `ASSETS-LICENSE.md` (this file) covers Meros Wallet proprietary brand assets and
   lists the third-party open-licensed font/icon carve-outs above.
 
-**Merely committing a proprietary Rustok brand asset into this AGPL-3.0
+**Merely committing a proprietary Meros Wallet brand asset into this AGPL-3.0
 repository does NOT relicense that asset under AGPL-3.0.**
 
 ---
 
 ## Design Repository
 
-Authoritative source files for Rustok proprietary brand assets (for example
+Authoritative source files for Meros Wallet proprietary brand assets (for example
 Figma exports, vector sources, layered files) may be maintained in a separate
 private repository. That separation is an organizational choice and does not
 affect their licensing status.
@@ -106,14 +106,14 @@ affect their licensing status.
 
 ## Forks
 
-If you fork Rustok under AGPL-3.0-or-later, you **MUST**:
+If you fork Meros Wallet under AGPL-3.0-or-later, you **MUST**:
 
-1. Remove or replace all proprietary Rustok logos, app icons, and brand imagery
+1. Remove or replace all proprietary Meros Wallet logos, app icons, and brand imagery
    with your own (third-party `Noto Serif` font files and `@web3icons/core`
    network vectors remain governed by SIL OFL 1.1 and MIT respectively).
 2. Rename the project per `TRADEMARK.md` before any public distribution.
 
-A fork that ships with the original Rustok logo or app icon is in violation of
+A fork that ships with the original Meros Wallet logo or app icon is in violation of
 this Assets License, regardless of compliance with the source code license.
 
 ---
@@ -123,4 +123,4 @@ this Assets License, regardless of compliance with the source code license.
 For asset licensing inquiries, please contact:
 
 - **Copyright holder:** Temrjan Khasenov
-- **Contact:** <legal@rustokwallet.com>
+- **Contact:** <legal@meroswallet.com>

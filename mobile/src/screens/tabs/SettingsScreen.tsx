@@ -60,8 +60,8 @@ import type {
   UnlockedParamList,
 } from '../../navigation/types';
 
-const SOURCE_CODE_URL = 'https://github.com/temrjan/rustok';
-const PRIVACY_POLICY_URL = 'https://github.com/temrjan/rustok/blob/main/PRIVACY.md';
+const SOURCE_CODE_URL = 'https://github.com/temrjan/meros-wallet';
+const PRIVACY_POLICY_URL = 'https://github.com/temrjan/meros-wallet/blob/main/PRIVACY.md';
 
 const TIMEOUT_OPTIONS = [
   { label: '30 s', spoken: '30 seconds', value: 30 },
@@ -289,7 +289,7 @@ function SettingsScreen() {
             <Text className="text-ink-primary text-[14.5px]">Proxy routing</Text>
             <Text className="text-ink-muted text-xs mt-0.5">
               Hide your IP address from RPC nodes and explorers by routing
-              requests through the Rustok relay on Cloudflare. Cloudflare
+              requests through the Meros Wallet relay on Cloudflare. Cloudflare
               itself sees your IP address and your wallet address.
             </Text>
           </View>
