@@ -1,5 +1,5 @@
 [package]
-name = "rustok-mobile-bindings"
+name = "meros-mobile-bindings"
 description = "Mobile FFI bindings for meros-core via uniffi"
 version.workspace = true
 edition.workspace = true

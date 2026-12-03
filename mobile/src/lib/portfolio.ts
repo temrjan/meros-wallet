@@ -15,7 +15,7 @@
  * the other segments.
  */
 
-import type { ChainBalance, UnifiedBalance } from 'react-native-rustok-bridge';
+import type { ChainBalance, UnifiedBalance } from 'react-native-meros-bridge';
 import type { PortfolioFilter } from '../stores/networkStore';
 import {
   getChainByKey,

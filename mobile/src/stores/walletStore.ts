@@ -65,7 +65,7 @@
  */
 
 import { create } from 'zustand';
-import type { UnifiedBalance } from 'react-native-rustok-bridge';
+import type { UnifiedBalance } from 'react-native-meros-bridge';
 import { getWalletHandle } from '../lib/walletHandle';
 
 export type WalletPhase = 'loading' | 'no_wallet' | 'locked' | 'unlocked';

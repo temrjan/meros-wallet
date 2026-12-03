@@ -2,13 +2,13 @@
  * Canonical `CAIP-2` (`eip155:<chainId>`) ↔ `bigint` chain registry (`v1.1.0`).
  *
  * Sole module converting `ChainKey` strings to/from `bigint` chain IDs over
- * the Rust-exported `supportedChains()` table (`crates/rustok-mobile-bindings`).
+ * the Rust-exported `supportedChains()` table (`crates/meros-mobile-bindings`).
  */
 
 import {
   supportedChains,
   type ChainInfoDto,
-} from 'react-native-rustok-bridge';
+} from 'react-native-meros-bridge';
 
 export type ChainKey = `eip155:${string}`;
 

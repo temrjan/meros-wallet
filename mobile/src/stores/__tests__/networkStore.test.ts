@@ -9,7 +9,7 @@
  *
  * Each test loads a fresh module (`jest.resetModules()`), because the boot
  * rules run when the store module is first imported. The chain table comes
- * from `__mocks__/react-native-rustok-bridge.ts` (Sepolia `11155111` and
+ * from `__mocks__/react-native-meros-bridge.ts` (Sepolia `11155111` and
  * Arbitrum Sepolia `421614` are the testnets).
  *
  * `export {}` keeps this file module-scoped so the top-level

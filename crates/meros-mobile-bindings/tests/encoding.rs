@@ -9,7 +9,7 @@
 //! - All-lowercase and all-uppercase Address
 //! - Decimal U256 boundary values
 
-use rustok_mobile_bindings::{BindingsError, EncodingErrorKind, VerdictDto, analyze_transaction};
+use meros_mobile_bindings::{BindingsError, EncodingErrorKind, VerdictDto, analyze_transaction};
 
 /// The eight test cases of the EIP-55 specification
 /// (<https://eips.ethereum.org/EIPS/eip-55>, "Test Cases"): two whose

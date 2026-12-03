@@ -13,7 +13,7 @@
 
 import React from 'react';
 import { Linking, Text, View } from 'react-native';
-import type { TransactionHistoryEntry } from 'react-native-rustok-bridge';
+import type { TransactionHistoryEntry } from 'react-native-meros-bridge';
 import { Button } from './Button';
 import { Spinner } from './Spinner';
 import { toast } from './Toast';

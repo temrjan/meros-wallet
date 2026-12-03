@@ -2,23 +2,23 @@
 #include <jni.h>
 #include <jsi/jsi.h>
 #include <ReactCommon/CallInvokerHolder.h>
-#include "react-native-rustok-bridge.h"
+#include "react-native-meros-bridge.h"
 
 namespace jsi = facebook::jsi;
 namespace react = facebook::react;
 
-// Automated testing checks Java_com_rustok_bridge_RustokBridgeModule and rustokbridge
+// Automated testing checks Java_com_meroswallet_bridge_MerosBridgeModule and merosbridge
 // by comparing the whole line here.
 /*
-Java_com_rustok_bridge_RustokBridgeModule_nativeMultiply(JNIEnv *env, jclass type, jdouble a, jdouble b) {
-    return rustokbridge::multiply(a, b);
+Java_com_meroswallet_bridge_MerosBridgeModule_nativeMultiply(JNIEnv *env, jclass type, jdouble a, jdouble b) {
+    return merosbridge::multiply(a, b);
 }
 */
 
-// Installer coming from RustokBridgeModule
+// Installer coming from MerosBridgeModule
 extern "C"
 JNIEXPORT jboolean JNICALL
-Java_com_rustok_bridge_RustokBridgeModule_nativeInstallRustCrate(
+Java_com_meroswallet_bridge_MerosBridgeModule_nativeInstallRustCrate(
     JNIEnv *env,
     jclass type,
     jlong rtPtr,
@@ -32,12 +32,12 @@ Java_com_rustok_bridge_RustokBridgeModule_nativeInstallRustCrate(
     auto jsCallInvoker = holderCxx->getCallInvoker();
     auto runtime = reinterpret_cast<jsi::Runtime *>(rtPtr);
 
-    return rustokbridge::installRustCrate(*runtime, jsCallInvoker);
+    return merosbridge::installRustCrate(*runtime, jsCallInvoker);
 }
 
 extern "C"
 JNIEXPORT jboolean JNICALL
-Java_com_rustok_bridge_RustokBridgeModule_nativeCleanupRustCrate(JNIEnv *env, jclass type, jlong rtPtr) {
+Java_com_meroswallet_bridge_MerosBridgeModule_nativeCleanupRustCrate(JNIEnv *env, jclass type, jlong rtPtr) {
     auto runtime = reinterpret_cast<jsi::Runtime *>(rtPtr);
-    return rustokbridge::cleanupRustCrate(*runtime);
+    return merosbridge::cleanupRustCrate(*runtime);
 }

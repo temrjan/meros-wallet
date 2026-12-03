@@ -10,7 +10,7 @@
 //! `// Phase 5: requires Arbitrum testnet funds` comment per
 //! commit-10 plan Finding 4.
 
-use rustok_mobile_bindings::{BindingsError, WalletErrorKind, WalletHandle};
+use meros_mobile_bindings::{BindingsError, WalletErrorKind, WalletHandle};
 
 const PASSWORD: &str = "test-password-123";
 const ALT_PASSWORD: &str = "different-password-456";
@@ -117,7 +117,7 @@ async fn import_from_mnemonic_does_not_create_reveal_file() {
     let dir = data_dir();
     let h = handle(&dir);
 
-    let mnemonic = rustok_mobile_bindings::generate_mnemonic().expect("generate");
+    let mnemonic = meros_mobile_bindings::generate_mnemonic().expect("generate");
     let id = h
         .import_wallet_from_mnemonic(mnemonic, PASSWORD.into())
         .await

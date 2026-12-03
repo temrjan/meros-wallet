@@ -65,7 +65,7 @@ import Clipboard from '@react-native-clipboard/clipboard';
 import {
   BindingsError,
   WalletErrorKind,
-} from 'react-native-rustok-bridge';
+} from 'react-native-meros-bridge';
 import { Button, Spinner, toast } from '../../components';
 import { useOnboarding } from '../../hooks/useOnboarding';
 import { verifyPin } from '../../lib/pinHash';

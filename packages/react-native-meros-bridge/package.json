@@ -1,12 +1,12 @@
 {
-  "name": "react-native-rustok-bridge",
+  "name": "react-native-meros-bridge",
   "version": "0.0.1",
   "private": true,
-  "description": "TurboModule bridging rustok-mobile-bindings into React Native via uniffi.",
+  "description": "TurboModule bridging meros-mobile-bindings into React Native via uniffi.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/temrjan/rustok.git",
-    "directory": "packages/react-native-rustok-bridge"
+    "directory": "packages/react-native-meros-bridge"
   },
   "main": "src/index.tsx",
   "react-native": "src/index.tsx",
@@ -16,7 +16,7 @@
     "android",
     "cpp",
     "ios",
-    "react-native-rustok-bridge.podspec"
+    "react-native-meros-bridge.podspec"
   ],
   "scripts": {
     "ubrn:android": "ubrn build android --and-generate --config ubrn.config.yaml",
@@ -37,11 +37,11 @@
     "rimraf": "^6.0.1"
   },
   "codegenConfig": {
-    "name": "RNRustokBridgeSpec",
+    "name": "RNMerosBridgeSpec",
     "type": "modules",
     "jsSrcsDir": "src",
     "android": {
-      "javaPackageName": "com.rustok.bridge"
+      "javaPackageName": "com.meroswallet.bridge"
     }
   }
 }

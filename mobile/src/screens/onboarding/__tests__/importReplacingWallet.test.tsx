@@ -77,7 +77,7 @@ jest.mock('../../../lib/walletHandle', () => ({
 
 // Same bridge stand-in as ImportPhraseScreen.test.tsx: the screen's catch
 // branch needs `BindingsError.Wallet` to exist.
-jest.mock('react-native-rustok-bridge', () => {
+jest.mock('react-native-meros-bridge', () => {
   class MockWalletError extends Error {
     inner: { kind: number };
     constructor(kind: number) {

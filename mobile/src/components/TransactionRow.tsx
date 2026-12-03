@@ -33,7 +33,7 @@ import {
   LoaderCircle,
   type LucideIcon,
 } from 'lucide-react-native';
-import type { TransactionHistoryEntry } from 'react-native-rustok-bridge';
+import type { TransactionHistoryEntry } from 'react-native-meros-bridge';
 import { getChainById } from '../lib/chains';
 import { describeDirection, type TxDirection } from '../lib/txDirection';
 import { palette } from '../theme/tokens';

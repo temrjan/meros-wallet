@@ -24,7 +24,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { Alert, Text, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import type { DelegationStatusDto } from 'react-native-rustok-bridge';
+import type { DelegationStatusDto } from 'react-native-meros-bridge';
 import { ChainLogo } from '../../components/ChainLogo';
 import { toast } from '../../components/Toast';
 import { visibleChains } from '../../lib/chains';

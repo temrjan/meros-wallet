@@ -2,7 +2,7 @@
  * walletStore — unit tests.
  *
  * Bridge surface mocked via `lib/walletHandle` — single mock surface
- * keeps tests independent of `react-native-fs` / `react-native-rustok-bridge`
+ * keeps tests independent of `react-native-fs` / `react-native-meros-bridge`
  * native modules. Each test sets per-method `mockResolvedValue` /
  * `mockRejectedValue` to drive a specific hydrate code path.
  *

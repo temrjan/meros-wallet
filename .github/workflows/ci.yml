@@ -91,17 +91,17 @@ jobs:
           cache: 'npm'
           cache-dependency-path: package-lock.json
       # Rust toolchain + cross-compile targets + cargo-ndk + NDK are required
-      # for `npm run ubrn:android` to regenerate `packages/react-native-rustok-bridge/src/index.tsx`
+      # for `npm run ubrn:android` to regenerate `packages/react-native-meros-bridge/src/index.tsx`
       # (gitignored, generated artifact). Without this, `tsc --noEmit`
       # below fails with TS2307 «Cannot find module
-      # 'react-native-rustok-bridge'».
+      # 'react-native-meros-bridge'».
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android, x86_64-linux-android
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
       # JDK setup intentionally omitted — `ubrn build android --and-generate`
-      # writes templated Kotlin/Java sources to packages/react-native-rustok-
+      # writes templated Kotlin/Java sources to packages/react-native-meros-
       # bridge/android/src/main/java/ but does NOT invoke Gradle or javac.
       # Compilation of those sources is the consumer app's (mobile/android)
       # responsibility, which is out of scope for this CI job (typecheck +
@@ -120,7 +120,7 @@ jobs:
         run: npm ci
       - name: Build + generate uniffi React Native bindings
         working-directory: .
-        run: npm run ubrn:android -w packages/react-native-rustok-bridge
+        run: npm run ubrn:android -w packages/react-native-meros-bridge
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test

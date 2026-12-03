@@ -1,6 +1,6 @@
 rust:
   directory: ../..
-  manifestPath: crates/rustok-mobile-bindings/Cargo.toml
+  manifestPath: crates/meros-mobile-bindings/Cargo.toml
 
 android:
   targets:

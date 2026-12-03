@@ -3,7 +3,7 @@
  *
  * Verifies form validation, analyze call wiring, result display,
  * and error handling. Uses the manual mock at
- * `mobile/__mocks__/react-native-rustok-bridge.ts`.
+ * `mobile/__mocks__/react-native-meros-bridge.ts`.
  */
 
 import React from 'react';
@@ -13,7 +13,7 @@ import {
   ActionDto,
   SeverityDto,
   RuleCategoryDto,
-} from 'react-native-rustok-bridge';
+} from 'react-native-meros-bridge';
 import TxGuardScreen from '../TxGuardScreen';
 import { mount as sharedMount } from '../../../testing/mount';
 

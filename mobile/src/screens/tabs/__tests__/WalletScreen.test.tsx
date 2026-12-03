@@ -17,7 +17,7 @@
 
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
-import type { TransactionHistoryEntry } from 'react-native-rustok-bridge';
+import type { TransactionHistoryEntry } from 'react-native-meros-bridge';
 import WalletScreen from '../WalletScreen';
 import { TransactionRow } from '../../../components/TransactionRow';
 import { mount } from '../../../testing/mount';

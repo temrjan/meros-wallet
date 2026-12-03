@@ -1,5 +1,5 @@
 /**
- * DevHarness — manual smoke screen for the rustok-mobile-bindings FFI.
+ * DevHarness — manual smoke screen for the meros-mobile-bindings FFI.
  *
  * Exercises every command exposed via `WalletHandle` plus the two free
  * functions (`generateMnemonic`, `analyzeTransaction`). Used for
@@ -26,7 +26,7 @@ import {
   generateMnemonic,
   type SwapQuoteParams,
   type WalletHandle,
-} from 'react-native-rustok-bridge';
+} from 'react-native-meros-bridge';
 import { getWalletHandle } from '../lib/walletHandle';
 
 interface DevHarnessProps {
@@ -139,7 +139,7 @@ function DevHarness({ onBack }: DevHarnessProps) {
       </View>
 
       <Text style={styles.note}>
-        Manual smoke screen for the rustok-mobile-bindings FFI. State
+        Manual smoke screen for the meros-mobile-bindings FFI. State
         persists across re-renders; clear via OS Storage settings between
         sessions.
       </Text>

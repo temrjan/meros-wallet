@@ -97,7 +97,7 @@ pub async fn simulate(
     // uniffi's JSI worker thread without a tokio reactor — fine for the
     // current CLI / test reachers, but `analyzeTransaction` mobile bridge
     // path will hit it once `TransactionPreview::simulation` becomes
-    // populated (per `crates/rustok-mobile-bindings/src/types.rs:177`).
+    // populated (per `crates/meros-mobile-bindings/src/types.rs:177`).
     let provider = ProviderBuilder::new().connect_http(url);
 
     // 2. Fork chain state at latest block

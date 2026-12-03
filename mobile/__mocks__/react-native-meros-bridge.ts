@@ -1,5 +1,5 @@
 /**
- * Manual mock for `react-native-rustok-bridge` (auto-loaded by Jest
+ * Manual mock for `react-native-meros-bridge` (auto-loaded by Jest
  * via the `__mocks__/<package>` convention).
  *
  * The real bridge calls `installer.installRustCrate()` at module load,
@@ -28,7 +28,7 @@ const FAKE_BALANCE = {
 };
 
 // Mirrors the real `enum ActionDto` shape from the uniffi-generated
-// bindings (`packages/.../rustok_mobile_bindings.ts:1337`). 0-indexed,
+// bindings (`packages/.../meros_mobile_bindings.ts:1337`). 0-indexed,
 // matches the order of the wire converter (`Block`, `Warn`, `Allow`).
 // Test files import this to populate mock SendPreview verdicts.
 export enum ActionDto {
@@ -71,8 +71,8 @@ export type VerdictDto = {
 
 // Mirrors `enum SendErrorKind` / `enum RpcErrorKind` / `enum EncodingErrorKind`
 // from the generated bindings
-// (`packages/.../src/generated/rustok_mobile_bindings.ts`). Numeric
-// enums, declaration order matches `crates/rustok-mobile-bindings/src/error.rs`.
+// (`packages/.../src/generated/meros_mobile_bindings.ts`). Numeric
+// enums, declaration order matches `crates/meros-mobile-bindings/src/error.rs`.
 // A txguard block is not a `SendErrorKind`: it is its own variant,
 // `BindingsError.Blocked`, carrying the verdict's risk score and reason.
 export enum SendErrorKind {
@@ -95,7 +95,7 @@ export enum EncodingErrorKind {
   Hex,
 }
 
-// Mirrors the generated `BindingsError` (`rustok_mobile_bindings.ts:1736`,
+// Mirrors the generated `BindingsError` (`meros_mobile_bindings.ts:1736`,
 // frozen object at `:2095`). Each variant is a class extending Error whose
 // payload lives in `inner` and whose message is built by the uniffi runtime
 // as `${enumName}.${variantName}` with no Rust Display string appended —
@@ -165,7 +165,7 @@ export class WalletHandle {
   );
 
   // Phase 5 M3b — Send flow preview + broadcast. Defaults shaped after
-  // `crates/rustok-mobile-bindings/src/types.rs` (`SendPreview`,
+  // `crates/meros-mobile-bindings/src/types.rs` (`SendPreview`,
   // `SendResult`). Tests override per-case via `mockResolvedValue` /
   // `mockRejectedValue`; defaults are only safe no-ops for screens
   // mounting without explicit setup (e.g. App.test render).
