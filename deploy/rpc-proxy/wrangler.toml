@@ -1,7 +1,7 @@
 name = "meros-rpc-proxy"
 main = "src/index.ts"
 compatibility_date = "2026-04-01"
-workers_dev = true
+workers_dev = false
 
 # Custom domain is configured in Cloudflare Dashboard:
 # Workers & Pages -> meros-rpc-proxy -> Settings -> Triggers -> Custom Domains

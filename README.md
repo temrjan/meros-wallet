@@ -1,8 +1,8 @@
 # Meros Wallet
 
-Ethereum wallet with chain abstraction and transaction security engine.
+Self-custody multi-chain Ethereum wallet for Android and iOS, built in Rust with on-device pre-sign security analysis (`txguard`).
 
-**Status:** Android (`arm64-v8a`) + Rust workspace (`meros-core`, `txguard`, CLI, HTTP API); iOS supported from source.
+**Status:** Android (`arm64-v8a`) + Rust workspace (`meros-core`, `txguard`, CLI, self-hosted HTTP API); iOS supported from source.
 
 **Releases:** [GitHub Releases](https://github.com/temrjan/meros-wallet/releases) | **Privacy:** [PRIVACY.md](PRIVACY.md)
 
@@ -10,12 +10,12 @@ Ethereum wallet with chain abstraction and transaction security engine.
 
 ## What is this?
 
-Meros Wallet is a self-custody Ethereum wallet built around two ideas:
+Meros Wallet is a non-custodial Ethereum wallet built around two principles:
 
-1. **Your keys, your chains** — one seed phrase controls addresses across Ethereum, Arbitrum, Base, Optimism, and zkSync. Balance and routing are unified; you pick the chain, the wallet handles the rest.
-2. **Trust but verify** — in the app, every send is analyzed by `txguard` on the device before signing: it decodes calldata and runs security rules. The `txguard` crate also contains a `revm` simulator and a GoPlus threat-intelligence client; the self-hosted HTTP API uses the GoPlus client for address checks.
+1. **Your keys, unified multi-chain view** — one BIP-39 recovery phrase (`m/44'/60'/0'/0/0`) controls your address across Ethereum, Arbitrum One, Base, Optimism, and zkSync Era (plus Sepolia and Arbitrum Sepolia testnets). Balances and activity appear together while you explicitly select the network for every transfer.
+2. **Pre-sign verification on device** — before you sign a transaction, `txguard` decodes calldata and evaluates security rules locally on your phone. The workspace also includes a CLI (`meros`) and an optional self-hosted HTTP API (`meros-api`) with `revm` simulation and GoPlus address checks.
 
-The mobile app (Android + iOS) is the primary interface. A public HTTP API and CLI are available for headless txguard analysis.
+The mobile app (Android + iOS) is the primary interface, backed by a shared Rust core via `uniffi-bindgen-react-native`.
 
 ---
 
@@ -39,6 +39,8 @@ Signed standalone `arm64-v8a` APKs (`v2 + v3` APK Signature Scheme) and `SHA256S
 
 - **Direct APK + `SHA256SUMS`:** [GitHub Releases](https://github.com/temrjan/meros-wallet/releases)
 - **Automatic updates via [Obtainium](https://github.com/ImranR98/Obtainium):** add app source URL `https://github.com/temrjan/meros-wallet`
+- **Signing certificate SHA-256 (`CN=Meros Wallet`):**
+  `26:AD:E4:76:68:2B:A9:05:D3:30:22:92:DC:3C:8D:9D:02:2D:B5:5C:E4:C4:E3:48:BC:CA:B8:F8:0C:93:59:71`
 
 See [`docs/ANDROID-RELEASE.md`](docs/ANDROID-RELEASE.md) for reproducible build steps and signature/checksum verification.
 
@@ -121,21 +123,23 @@ See [`docs/ANDROID-RELEASE.md`](docs/ANDROID-RELEASE.md) for reproducible build 
 
 ### Mobile App
 
-**Prerequisites:** Node.js ≥ 22.11, Android SDK (for Android) or Xcode + CocoaPods (for iOS).
+**Prerequisites:** Node.js ≥ 22.11, Rust (`cargo-ndk` + Android NDK targets), JDK 17 + Android SDK (for Android) or Xcode + CocoaPods (for iOS).
 
 ```bash
-# Install dependencies
-cd mobile && npm install
+# 1. Install workspace dependencies + build debug Rust bridge bindings (from repo root)
+npm install
+npm run ubrn:android -w packages/react-native-meros-bridge
 
-# Start Metro bundler
-npx react-native start --port 8081
+# 2. Start Metro bundler
+cd mobile && npx react-native start --port 8081
 
-# Android (separate terminal)
-cd android && ./gradlew app:installDebug -PreactNativeDevServerPort=8081
+# 3. Android (separate terminal, requires JDK 17)
+cd mobile/android && ./gradlew app:installDebug -PreactNativeDevServerPort=8081
 # Windows: .\gradlew.bat app:installDebug -PreactNativeDevServerPort=8081
 
-# iOS (macOS only, separate terminal)
-cd ios && pod install && cd .. && npx react-native run-ios
+# iOS (macOS only, after building iOS bridge bindings)
+npm run ubrn:ios -w packages/react-native-meros-bridge
+cd mobile/ios && pod install && cd .. && npx react-native run-ios
 ```
 
 For physical Android devices:
@@ -222,9 +226,9 @@ meros wallet send --keystore wallet.json --password "pwd" --to 0xd8dA...6045 --a
 
 ---
 
-## txguard API
+## txguard API (Self-Hosted)
 
-Public API for transaction security analysis (`meros-api`, Axum). Self-hosted — see `deploy/`.
+Optional self-hosted HTTP server for transaction security analysis (`meros-api`, Axum) — see `deploy/`.
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
@@ -292,7 +296,7 @@ meros-wallet/
 │   └── meros-mobile-bindings/       # uniffi FFI exports
 │
 ├── deploy/                          # Docker + Caddy + Cloudflare RPC proxy
-└── docs/                            # Android release guide, design tokens, E2E checklist, research
+└── docs/                            # Android release guide, design tokens, manual phone checklist
 ```
 
 ---
