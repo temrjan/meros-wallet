@@ -1,4 +1,4 @@
-package com.rustok.scanner
+package com.meroswallet.scanner
 
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.WritableMap

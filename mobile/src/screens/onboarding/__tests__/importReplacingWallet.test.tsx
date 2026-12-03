@@ -136,8 +136,8 @@ const keychainMock = Keychain as unknown as {
   __invalidateKey: (service: string) => void;
 };
 
-const BIOMETRIC_SERVICE = 'com.rustok.unlock';
-const PIN_SERVICE = 'com.rustok.unlock.pin';
+const BIOMETRIC_SERVICE = 'com.meroswallet.unlock';
+const PIN_SERVICE = 'com.meroswallet.unlock.pin';
 const OLD_SECRET = 'ab'.repeat(32);
 const OLD_PIN = '111111';
 const NEW_PIN = '222222';
@@ -221,7 +221,7 @@ describe('importing a recovery phrase over a locked wallet', () => {
     mockImportWalletFromMnemonic.mockResolvedValue('0xabc123');
     // The old wallet: locked, with its biometric record and its PIN record.
     useWalletStore.setState({ phase: 'locked' });
-    await Keychain.setGenericPassword('rustok-unlock-user', OLD_SECRET, {
+    await Keychain.setGenericPassword('meroswallet-unlock-user', OLD_SECRET, {
       service: BIOMETRIC_SERVICE,
     });
     await storePinRecord(OLD_SECRET, OLD_PIN);

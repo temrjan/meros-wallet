@@ -1,4 +1,4 @@
-package com.rustok.scanner
+package com.meroswallet.scanner
 
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.ReactApplicationContext

@@ -1,8 +1,8 @@
 /**
  * The version of the installed app, as its manifest declares it.
  *
- * On Android the native module `RustokAppInfo` (`android/app/src/main/java/
- * com/rustok/AppInfoModule.kt`) reads `versionName` and `versionCode` of the
+ * On Android the native module `MerosAppInfo` (`android/app/src/main/java/
+ * com/meroswallet/AppInfoModule.kt`) reads `versionName` and `versionCode` of the
  * installed package from the package manager — the values the release build
  * stamped into the APK, not the `version` of `package.json`.
  *
@@ -23,7 +23,7 @@ interface AppInfoNativeModule {
 }
 
 function nativeModule(): AppInfoNativeModule | undefined {
-  const mod = (NativeModules as Record<string, unknown>).RustokAppInfo;
+  const mod = (NativeModules as Record<string, unknown>).MerosAppInfo;
   if (typeof mod !== 'object' || mod === null) return undefined;
   const { getVersion } = mod as { getVersion?: unknown };
   return typeof getVersion === 'function'

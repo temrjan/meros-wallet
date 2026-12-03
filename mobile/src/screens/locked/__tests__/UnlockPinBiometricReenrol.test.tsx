@@ -118,7 +118,7 @@ const keychain = Keychain as unknown as {
 const NO_AUTH = 'KeystoreAESGCM_NoAuth';
 
 /** The biometric record's service — `SERVICE` in `unlockSecret.ts`. */
-const BIOMETRIC = 'com.rustok.unlock';
+const BIOMETRIC = 'com.meroswallet.unlock';
 const QUESTION = 'Use Fingerprint to unlock again?';
 /** The question when there is no record at all. */
 const QUESTION_NO_RECORD = 'Use Fingerprint to unlock?';
@@ -199,7 +199,7 @@ const INVALIDATED = 'Wrapped error: Key permanently invalidated';
 
 /** A wallet whose biometric record the platform invalidated. */
 async function seedInvalidatedRecord(): Promise<void> {
-  await Keychain.setGenericPassword('rustok-unlock-user', mockWalletSecret, {
+  await Keychain.setGenericPassword('meroswallet-unlock-user', mockWalletSecret, {
     service: BIOMETRIC,
   });
   keychain.__invalidateKey(BIOMETRIC);
@@ -327,7 +327,7 @@ describe('question after a correct PIN', () => {
   });
 
   it('healthy record + correct PIN: no question, the record is left as it was', async () => {
-    await Keychain.setGenericPassword('rustok-unlock-user', mockWalletSecret, {
+    await Keychain.setGenericPassword('meroswallet-unlock-user', mockWalletSecret, {
       service: BIOMETRIC,
     });
     // The automatic prompt is dismissed (the first keychain call on mount is
@@ -663,7 +663,7 @@ describe('the question when biometry is on but there is no record', () => {
   });
 
   it('a cancelled automatic prompt on an existing record is not "no record": no question', async () => {
-    await Keychain.setGenericPassword('rustok-unlock-user', mockWalletSecret, {
+    await Keychain.setGenericPassword('meroswallet-unlock-user', mockWalletSecret, {
       service: BIOMETRIC,
     });
     keychain.__skipCallsBeforeError(1);
@@ -760,7 +760,7 @@ describe('the question\'s lifetime on the screen', () => {
 describe('a biometric record with no biometric check (a wallet set up before any fingerprint)', () => {
   async function seedUnprotectedRecord(password = mockWalletSecret): Promise<void> {
     keychain.__setWriteStorage(NO_AUTH);
-    await Keychain.setGenericPassword('rustok-unlock-user', password, {
+    await Keychain.setGenericPassword('meroswallet-unlock-user', password, {
       service: BIOMETRIC,
     });
   }
@@ -828,7 +828,7 @@ describe('a biometric record with no biometric check (a wallet set up before any
 
 describe('which failed reads count as an unusable record', () => {
   it('a malformed record: no unlock by itself, no button, and the not-set-up question after the right PIN', async () => {
-    await Keychain.setGenericPassword('rustok-unlock-user', 'NOT-A-SECRET', {
+    await Keychain.setGenericPassword('meroswallet-unlock-user', 'NOT-A-SECRET', {
       service: BIOMETRIC,
     });
     const tree = await mount();
@@ -852,7 +852,7 @@ describe('which failed reads count as an unusable record', () => {
   });
 
   it('control: a cancelled prompt on a protected record keeps the button', async () => {
-    await Keychain.setGenericPassword('rustok-unlock-user', mockWalletSecret, {
+    await Keychain.setGenericPassword('meroswallet-unlock-user', mockWalletSecret, {
       service: BIOMETRIC,
     });
     keychain.__skipCallsBeforeError(1);

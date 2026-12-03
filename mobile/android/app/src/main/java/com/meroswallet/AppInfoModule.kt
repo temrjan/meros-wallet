@@ -1,4 +1,4 @@
-package com.rustok
+package com.meroswallet
 
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
@@ -55,6 +55,6 @@ class AppInfoModule(reactContext: ReactApplicationContext) :
     }
 
   companion object {
-    const val NAME = "RustokAppInfo"
+    const val NAME = "MerosAppInfo"
   }
 }

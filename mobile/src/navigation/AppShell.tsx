@@ -32,7 +32,7 @@ import RootNavigator from './RootNavigator';
 import { useThemeStore } from '../stores/themeStore';
 import { palette } from '../theme/tokens';
 
-const rustokLight: Theme = {
+const merosLight: Theme = {
   ...DefaultTheme,
   colors: {
     ...DefaultTheme.colors,
@@ -45,7 +45,7 @@ const rustokLight: Theme = {
   },
 };
 
-const rustokDark: Theme = {
+const merosDark: Theme = {
   ...DarkTheme,
   colors: {
     ...DarkTheme.colors,
@@ -60,7 +60,7 @@ const rustokDark: Theme = {
 
 // TODO Phase 6: configure deep linking.
 // const linking = {
-//   prefixes: ['rustok://', 'https://rustokwallet.com'],
+//   prefixes: ['meros://', 'https://meroswallet.com'],
 //   config: { /* route name → path mapping */ },
 // };
 
@@ -72,7 +72,7 @@ function AppShell() {
 
   return (
     <NavigationContainer
-      theme={isDark ? rustokDark : rustokLight}
+      theme={isDark ? merosDark : merosLight}
       /* linking={linking} */
     >
       <RootNavigator />

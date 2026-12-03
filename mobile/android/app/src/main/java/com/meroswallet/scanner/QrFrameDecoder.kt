@@ -1,4 +1,4 @@
-package com.rustok.scanner
+package com.meroswallet.scanner
 
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.PlanarYUVLuminanceSource

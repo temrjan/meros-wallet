@@ -59,7 +59,7 @@ type KeychainMock = typeof Keychain & {
   __getLastSetOptions: (service: string) => Record<string, unknown> | undefined;
 };
 
-const PIN_SERVICE = 'com.rustok.unlock.pin';
+const PIN_SERVICE = 'com.meroswallet.unlock.pin';
 
 beforeEach(() => {
   (Keychain as KeychainMock).__resetKeychainMock();
@@ -126,7 +126,7 @@ describe('PIN record — storage', () => {
     ).toBeDefined();
     // The biometric record must not have been written at all.
     expect(
-      (Keychain as KeychainMock).__getLastSetOptions('com.rustok.unlock'),
+      (Keychain as KeychainMock).__getLastSetOptions('com.meroswallet.unlock'),
     ).toBeUndefined();
   });
 
@@ -199,7 +199,7 @@ describe('migration', () => {
 describe('unlockSecretViaPin — the entry point of finding #11', () => {
   async function seedLegacy(secret = SECRET): Promise<void> {
     await Keychain.setGenericPassword('legacy-user', secret, {
-      service: 'com.rustok.unlock',
+      service: 'com.meroswallet.unlock',
     } as never);
   }
 
@@ -211,7 +211,7 @@ describe('unlockSecretViaPin — the entry point of finding #11', () => {
     await expect(unlockSecretViaPin(PIN)).resolves.toBe(SECRET);
     // One read of the legacy record = one system prompt. Two would mean the
     // migration re-read it, which is the bug this test exists for.
-    expect(getCount.__getGetCallCounter('com.rustok.unlock')).toBe(1);
+    expect(getCount.__getGetCallCounter('com.meroswallet.unlock')).toBe(1);
     await expect(hasPinRecord()).resolves.toBe(true);
   });
 
@@ -221,9 +221,9 @@ describe('unlockSecretViaPin — the entry point of finding #11', () => {
     const getCount = Keychain as unknown as {
       __getGetCallCounter: (service: string) => number;
     };
-    const before = getCount.__getGetCallCounter('com.rustok.unlock');
+    const before = getCount.__getGetCallCounter('com.meroswallet.unlock');
     await expect(unlockSecretViaPin(PIN)).resolves.toBe(SECRET);
-    expect(getCount.__getGetCallCounter('com.rustok.unlock')).toBe(before);
+    expect(getCount.__getGetCallCounter('com.meroswallet.unlock')).toBe(before);
   });
 
   it('rejects a wrong PIN once migrated', async () => {
@@ -244,7 +244,7 @@ describe('unlockSecretViaPin — the entry point of finding #11', () => {
     await expect(hasPinRecord()).resolves.toBe(true);
     // The record is left in place.
     await expect(
-      Keychain.hasGenericPassword({ service: 'com.rustok.unlock' }),
+      Keychain.hasGenericPassword({ service: 'com.meroswallet.unlock' }),
     ).resolves.toBe(true);
   });
 
@@ -264,13 +264,13 @@ describe('unlockSecretViaPin — the entry point of finding #11', () => {
 describe('wipeUnlockSecret — BLOCKER-1', () => {
   it('wipes BOTH records, so a new wallet is not blocked by a stale one', async () => {
     await Keychain.setGenericPassword('legacy-user', SECRET, {
-      service: 'com.rustok.unlock',
+      service: 'com.meroswallet.unlock',
     } as never);
     await storePinRecord(SECRET, PIN);
     await wipeUnlockSecret();
     await expect(hasPinRecord()).resolves.toBe(false);
     await expect(
-      Keychain.hasGenericPassword({ service: 'com.rustok.unlock' } as never),
+      Keychain.hasGenericPassword({ service: 'com.meroswallet.unlock' } as never),
     ).resolves.toBe(false);
   });
 });
@@ -299,19 +299,19 @@ describe('Hermes runtime compatibility — no TextEncoder / TextDecoder', () => 
 
   it('migrates on first unlock without TextEncoder/TextDecoder so second unlock never touches the biometric record', async () => {
     await Keychain.setGenericPassword('legacy-user', SECRET, {
-      service: 'com.rustok.unlock',
+      service: 'com.meroswallet.unlock',
     } as never);
     const getCount = Keychain as unknown as {
       __getGetCallCounter: (service: string) => number;
     };
 
     await expect(unlockSecretViaPin(PIN)).resolves.toBe(SECRET);
-    expect(getCount.__getGetCallCounter('com.rustok.unlock')).toBe(1);
+    expect(getCount.__getGetCallCounter('com.meroswallet.unlock')).toBe(1);
     await expect(hasPinRecord()).resolves.toBe(true);
 
-    // Second PIN unlock must open from `com.rustok.unlock.pin` with zero reads
-    // of the biometric-gated `com.rustok.unlock` record.
+    // Second PIN unlock must open from `com.meroswallet.unlock.pin` with zero reads
+    // of the biometric-gated `com.meroswallet.unlock` record.
     await expect(unlockSecretViaPin(PIN)).resolves.toBe(SECRET);
-    expect(getCount.__getGetCallCounter('com.rustok.unlock')).toBe(1);
+    expect(getCount.__getGetCallCounter('com.meroswallet.unlock')).toBe(1);
   });
 });

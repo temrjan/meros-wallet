@@ -1,4 +1,4 @@
-package com.rustok.scanner
+package com.meroswallet.scanner
 
 import android.Manifest
 import android.annotation.SuppressLint
