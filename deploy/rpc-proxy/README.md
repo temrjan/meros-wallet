@@ -1,4 +1,4 @@
-# Rustok RPC proxy
+# Meros RPC proxy
 
 A minimal Cloudflare Worker that proxies Ethereum JSON-RPC and Blockscout API
 requests through a single stable TLS endpoint.
@@ -13,7 +13,7 @@ TLS handshake. The failure surfaces to users as "chains failed" on the Home
 screen and "chains unavailable" on the Activity screen.
 
 The Cloudflare edge serves one cert per hostname (including OCSP), so routing
-client traffic through `rpc.rustokwallet.com` removes the whole failure class.
+client traffic through `rpc.meroswallet.com` removes the whole failure class.
 Upstream calls are server-to-server, where Android is not involved.
 
 ## Endpoints
@@ -46,7 +46,7 @@ curl -s -X POST http://localhost:8787/rpc/ethereum \
 
 ## Deployment
 
-Requires Cloudflare account (zone `rustokwallet.com`).
+Requires Cloudflare account (zone `meroswallet.com`).
 
 ```bash
 cd deploy/rpc-proxy
@@ -57,9 +57,9 @@ npx wrangler deploy       # publishes to <project>.workers.dev
 
 After the first deploy, bind the custom domain manually (one-time):
 
-1. Cloudflare Dashboard → Workers & Pages → `rustok-rpc-proxy` → Settings →
+1. Cloudflare Dashboard → Workers & Pages → `meros-rpc-proxy` → Settings →
    Triggers → Custom Domains → **Add Custom Domain**
-2. Enter `rpc.rustokwallet.com` and confirm
+2. Enter `rpc.meroswallet.com` and confirm
 3. Cloudflare provisions the DNS record and issues a TLS cert automatically
 
 Subsequent deploys are just `npx wrangler deploy`.
@@ -70,5 +70,5 @@ Subsequent deploys are just `npx wrangler deploy`.
 
 ## Rate limiting
 
-Handled in Cloudflare Dashboard → zone `rustokwallet.com` → Security → WAF →
-Rate limiting rules. Recommend 100 req/min per IP to `rpc.rustokwallet.com`.
+Handled in Cloudflare Dashboard → zone `meroswallet.com` → Security → WAF →
+Rate limiting rules. Recommend 100 req/min per IP to `rpc.meroswallet.com`.

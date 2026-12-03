@@ -137,7 +137,7 @@ impl Chain {
 /// Default Cloudflare Worker proxy base URL.
 #[must_use]
 pub(crate) const fn default_proxy_base() -> &'static str {
-    "https://rpc.rustokwallet.com"
+    "https://rpc.meroswallet.com"
 }
 
 /// Build chain configuration routing all RPC calls through the proxy.

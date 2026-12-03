@@ -1198,7 +1198,7 @@ mod tests {
 
     /// Exercises the real exported `WalletHandle::new` constructor and
     /// `set_proxy_enabled` without test-only routing branches, proving both RPC and
-    /// Blockscout explorer endpoints switch between direct hosts and `rpc.rustokwallet.com`.
+    /// Blockscout explorer endpoints switch between direct hosts and `rpc.meroswallet.com`.
     #[tokio::test]
     async fn wallet_handle_new_wires_production_direct_and_proxy_clients() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -1253,19 +1253,19 @@ mod tests {
             .expect("proxy ethereum");
         assert_eq!(
             proxy_eth.primary_rpc(),
-            Some("https://rpc.rustokwallet.com/rpc/ethereum")
+            Some("https://rpc.meroswallet.com/rpc/ethereum")
         );
         assert_eq!(
             proxy_explorer.resolve_api_url(eth).as_deref(),
-            Some("https://rpc.rustokwallet.com/explorer/ethereum/api")
+            Some("https://rpc.meroswallet.com/explorer/ethereum/api")
         );
         assert_eq!(
             proxy_explorer.resolve_api_url(base).as_deref(),
-            Some("https://rpc.rustokwallet.com/explorer/base/api")
+            Some("https://rpc.meroswallet.com/explorer/base/api")
         );
         assert_eq!(
             proxy_explorer.resolve_api_url(sepolia).as_deref(),
-            Some("https://rpc.rustokwallet.com/explorer/sepolia/api")
+            Some("https://rpc.meroswallet.com/explorer/sepolia/api")
         );
         assert!(proxy_explorer.resolve_api_url(arb_sepolia).is_none());
 
