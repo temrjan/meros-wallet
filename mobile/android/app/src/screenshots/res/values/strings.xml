@@ -1,0 +1,4 @@
+<resources>
+    <!-- Launcher name of the store-screenshot build (-PscreenshotBuild=true). -->
+    <string name="app_name">Meros Screens</string>
+</resources>

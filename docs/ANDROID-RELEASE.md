@@ -236,6 +236,8 @@ keytool -printcert -jarfile "$AAB" | grep SHA256
 keytool -printcert -file ~/Keys/meros-upload-cert.pem | grep SHA256
 ```
 
+**Store screenshots.** Release builds set `FLAG_SECURE` and cannot be captured; build the separate debug-signed screenshot app with `./gradlew assembleScreenshots -PscreenshotBuild=true -PreactNativeArchitectures=arm64-v8a` (after `ubrn:android:release`), install `app/build/outputs/apk/screenshots/app-screenshots.apk` next to the real app (`com.meroswallet.screenshots`, launcher name "Meros Screens"), and never publish it — the build refuses `-PscreenshotBuild=true` together with any release or bundle task.
+
 ### 7.5 Play App Signing with the existing key (one-time)
 
 In Play Console, choose to use your own app-signing key (export and upload a key from a Java keystore), download the encryption public key offered there together with `pepk.jar`, and run:
