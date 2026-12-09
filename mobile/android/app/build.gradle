@@ -137,6 +137,25 @@ if (playUpload && uploadPropertiesFile.exists()) {
 }
 
 /**
+ * Store-screenshot build, selected with -PscreenshotBuild=true.
+ *
+ * MainActivity sets FLAG_SECURE, which blocks screenshots. The property adds
+ * a separate `screenshots` build type — the only one whose
+ * BuildConfig.SCREENSHOTS_ALLOWED is true. It has its own applicationId
+ * (com.meroswallet.screenshots), its own launcher name, and the Android debug
+ * key, so it installs next to the real app and can never be published or
+ * update it. Without the property the build type does not exist; with it,
+ * release and bundle tasks are refused (see the taskGraph guard below).
+ */
+def screenshotBuild = project.findProperty("screenshotBuild")?.toString()?.toBoolean() == true
+if (screenshotBuild && playUpload) {
+    throw new GradleException(
+        "-PscreenshotBuild=true cannot be combined with -PplayUpload=true: " +
+        "a screenshot build is never published."
+    )
+}
+
+/**
  * The preferred build flavor of JavaScriptCore (JSC)
  *
  * For example, to use the international variant, you can use:
@@ -168,6 +187,12 @@ android {
         versionName (project.hasProperty('versionName')
             ? project.property('versionName').toString()
             : "1.0.0")
+        // FLAG_SECURE stays on unless the build type overrides this (only
+        // `screenshots` does).
+        buildConfigField "boolean", "SCREENSHOTS_ALLOWED", "false"
+    }
+    buildFeatures {
+        buildConfig true
     }
     signingConfigs {
         debug {
@@ -219,6 +244,21 @@ android {
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
         }
+        if (screenshotBuild) {
+            // Release-like (bundled JS, not debuggable) but unpublishable:
+            // different applicationId, debug key, screenshots allowed.
+            // Launcher name: src/screenshots/res/values/strings.xml.
+            screenshots {
+                initWith release
+                matchingFallbacks = ['release']
+                // The React Native plugin sets this placeholder only for the
+                // build types it knows; same value as release.
+                manifestPlaceholders["usesCleartextTraffic"] = "false"
+                applicationIdSuffix ".screenshots"
+                signingConfig signingConfigs.debug
+                buildConfigField "boolean", "SCREENSHOTS_ALLOWED", "true"
+            }
+        }
     }
     sourceSets {
         main {
@@ -260,6 +300,16 @@ gradle.taskGraph.whenReady { graph ->
     // bundleRelease does not depend on it.
     def buildsApk = releaseTasks.any { it ==~ /(?i)(assemble|install|package)Release/ }
     def buildsBundle = releaseTasks.any { it ==~ /(?i)bundleRelease/ }
+    if (screenshotBuild && (buildsApk || buildsBundle ||
+            releaseTasks.any { it ==~ /(?i)bundleScreenshots/ })) {
+        throw new GradleException(
+            "-PscreenshotBuild=true builds only the debug-signed screenshot APK " +
+            "(assembleScreenshots).\n" +
+            "It cannot be combined with release or bundle tasks: a build that allows " +
+            "screenshots is never published.\n" +
+            "See docs/ANDROID-RELEASE.md."
+        )
+    }
     if (buildsApk && playUpload) {
         throw new GradleException(
             "-PplayUpload=true signs only the Google Play bundle (bundleRelease).\n" +
