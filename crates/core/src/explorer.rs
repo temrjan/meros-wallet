@@ -1,7 +1,13 @@
-//! Block explorer API client — fetches transaction history from Etherscan-compatible APIs.
+//! Block explorer API client — fetches transaction history from the Blockscout
+//! REST API (`/api/v2/addresses/{address}/transactions`).
 //!
 //! Supports all chains with public Blockscout instances (Ethereum, Arbitrum One,
 //! Base, Optimism, zkSync Era, Sepolia).
+//!
+//! The older Etherscan-compatible route (`/api?module=account&action=txlist`)
+//! is not used: without an API key Blockscout answers it with HTTP 429 after
+//! 10 requests (response header `x-ratelimit-limit: 10`, measured 2026-12-10),
+//! while the REST route allowed 180 in the same measurement.
 
 use std::collections::HashMap;
 
@@ -10,47 +16,94 @@ use meros_types::{TransactionDto, TransactionHistoryDto};
 
 use crate::provider::{Chain, default_proxy_base, format_wei};
 
-/// Etherscan-compatible API client for transaction history.
+/// Blockscout REST API client for transaction history.
 pub struct ExplorerClient {
     http: reqwest::Client,
     direct_urls: HashMap<u64, String>,
     proxy_base: Option<String>,
 }
 
-/// Raw transaction from Etherscan API response.
+/// One side of a transaction in the Blockscout REST response.
 #[derive(serde::Deserialize)]
-struct EtherscanTx {
+struct BlockscoutAddress {
     hash: String,
-    #[serde(rename = "blockNumber")]
-    block_number: String,
-    #[serde(rename = "timeStamp")]
-    time_stamp: String,
-    from: String,
-    to: String,
-    value: String,
-    #[serde(rename = "isError")]
-    is_error: String,
 }
 
-/// Etherscan API response envelope.
+/// Raw transaction from the Blockscout REST response. Fields a pending
+/// transaction lacks are optional; such entries are skipped.
 #[derive(serde::Deserialize)]
-struct EtherscanResponse {
-    status: String,
+struct BlockscoutTx {
+    hash: String,
+    block_number: Option<u64>,
+    timestamp: Option<String>,
+    from: BlockscoutAddress,
+    /// `null` for a contract creation.
+    to: Option<BlockscoutAddress>,
+    value: String,
+    /// `"ok"`, `"error"`, or `null` while pending.
+    status: Option<String>,
+}
+
+/// Blockscout REST response: one page of transactions, newest first.
+#[derive(serde::Deserialize)]
+struct BlockscoutPage {
+    items: Vec<BlockscoutTx>,
+}
+
+/// Blockscout REST error body (`{"message": "..."}`).
+#[derive(serde::Deserialize)]
+struct BlockscoutError {
     message: String,
-    result: serde_json::Value,
+}
+
+/// Parse a UTC RFC 3339 timestamp (`2026-12-09T06:55:36.000000Z`) into Unix
+/// seconds. Returns `None` for any other shape.
+fn parse_utc_timestamp(text: &str) -> Option<u64> {
+    let text = text.strip_suffix('Z')?;
+    let (date, time) = text.split_once('T')?;
+    let mut date = date.split('-');
+    let year: i64 = date.next()?.parse().ok()?;
+    let month: i64 = date.next()?.parse().ok()?;
+    let day: i64 = date.next()?.parse().ok()?;
+    let time = time.split('.').next()?;
+    let mut time = time.split(':');
+    let hour: i64 = time.next()?.parse().ok()?;
+    let minute: i64 = time.next()?.parse().ok()?;
+    let second: i64 = time.next()?.parse().ok()?;
+    if date.next().is_some()
+        || time.next().is_some()
+        || !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || !(0..24).contains(&hour)
+        || !(0..60).contains(&minute)
+        || !(0..=60).contains(&second)
+    {
+        return None;
+    }
+    // Days since 1970-01-01 for a proleptic Gregorian date (civil-from-days
+    // inverse, Howard Hinnant's `days_from_civil`).
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let year_of_era = y.rem_euclid(400);
+    let month_index = (month + 9) % 12;
+    let day_of_year = (153 * month_index + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    let days = era * 146_097 + day_of_era - 719_468;
+    u64::try_from(days * 86_400 + hour * 3_600 + minute * 60 + second).ok()
 }
 
 /// Map chain ID to Blockscout-compatible API base URL.
 ///
-/// Blockscout provides free, API-key-free access with the same response format
-/// as Etherscan. Returns `None` for chains without a public Blockscout instance.
+/// The transactions route is appended to this base (`{base}/v2/addresses/...`).
+/// Returns `None` for chains without a public Blockscout instance.
 #[must_use]
 const fn api_url(chain_id: u64) -> Option<&'static str> {
     match chain_id {
         1 => Some("https://eth.blockscout.com/api"),
         42161 => Some("https://arbitrum.blockscout.com/api"),
         8453 => Some("https://base.blockscout.com/api"),
-        10 => Some("https://optimism.blockscout.com/api"),
+        // `optimism.blockscout.com` answers 301 to this host (measured 2026-12-10).
+        10 => Some("https://explorer.optimism.io/api"),
         324 => Some("https://zksync.blockscout.com/api"),
         11155111 => Some("https://eth-sepolia.blockscout.com/api"),
         _ => None,
@@ -198,7 +251,7 @@ impl ExplorerClient {
         }
     }
 
-    /// Fetch transactions for a single chain from Etherscan-compatible API.
+    /// Fetch the newest transactions of `wallet` on a single chain.
     async fn fetch_chain_transactions(
         &self,
         chain: &Chain,
@@ -209,36 +262,40 @@ impl ExplorerClient {
             .resolve_api_url(chain)
             .ok_or_else(|| format!("{}: no API support", chain.name))?;
 
-        let url = format!(
-            "{base_url}?module=account&action=txlist&address={wallet}&sort=desc&page=1&offset={limit}"
-        );
+        // One page (50 entries, newest first) covers every `limit` in use.
+        let url = format!("{base_url}/v2/addresses/{wallet}/transactions");
 
-        let response_text = self
+        let response = self
             .http
             .get(&url)
+            .header(reqwest::header::ACCEPT, "application/json")
             .send()
             .await
-            .map_err(|e| format!("{}: {e}", chain.name))?
+            .map_err(|e| format!("{}: {e}", chain.name))?;
+        let http_status = response.status();
+        let response_text = response
             .text()
             .await
             .map_err(|e| format!("{}: read body: {e}", chain.name))?;
 
-        let envelope: EtherscanResponse = serde_json::from_str(&response_text)
-            .map_err(|e| format!("{}: parse JSON: {e}", chain.name))?;
-
-        // status "0" with "No transactions found" = empty result, not error.
-        if envelope.status == "0" {
-            if envelope.message.contains("No transactions found") {
-                return Ok(Vec::new());
-            }
-            return Err(format!("{}: {}", chain.name, envelope.message));
+        if !http_status.is_success() {
+            // Prefer the explorer's own message; a non-JSON body (such as a
+            // bot-challenge page) is reported by its status code only.
+            let detail = serde_json::from_str::<BlockscoutError>(&response_text)
+                .map(|e| e.message)
+                .unwrap_or_else(|_| format!("HTTP {}", http_status.as_u16()));
+            return Err(format!("{}: {detail}", chain.name));
         }
 
-        let raw_txs: Vec<EtherscanTx> = serde_json::from_value(envelope.result)
-            .map_err(|e| format!("{}: parse txlist: {e}", chain.name))?;
+        let page: BlockscoutPage = serde_json::from_str(&response_text)
+            .map_err(|e| format!("{}: parse JSON: {e}", chain.name))?;
 
-        let mut txs: Vec<TransactionDto> = raw_txs
+        // Pending transactions (no block yet) are skipped: the wallet tracks
+        // its own pending sends in the journal, and they carry no timestamp.
+        let mut txs: Vec<TransactionDto> = page
+            .items
             .into_iter()
+            .filter(|tx| tx.block_number.is_some() && tx.status.is_some())
             .map(|tx| self.raw_to_dto(tx, chain, wallet))
             .collect();
         txs.sort_by_key(|tx| std::cmp::Reverse(tx.timestamp));
@@ -247,23 +304,25 @@ impl ExplorerClient {
         Ok(txs)
     }
 
-    /// Convert a raw Etherscan transaction into a `TransactionDto`.
-    fn raw_to_dto(&self, tx: EtherscanTx, chain: &Chain, wallet: &str) -> TransactionDto {
+    /// Convert a raw Blockscout transaction into a `TransactionDto`.
+    fn raw_to_dto(&self, tx: BlockscoutTx, chain: &Chain, wallet: &str) -> TransactionDto {
         let value_wei = tx.value.parse().unwrap_or(alloy_primitives::U256::ZERO);
-        let timestamp = tx.time_stamp.parse::<u64>().unwrap_or(0);
-        let block_number = tx.block_number.parse::<u64>().unwrap_or(0);
-        let status = if tx.is_error == "0" {
+        let timestamp = tx
+            .timestamp
+            .as_deref()
+            .and_then(parse_utc_timestamp)
+            .unwrap_or(0);
+        let status = if tx.status.as_deref() == Some("ok") {
             "confirmed"
         } else {
             "failed"
         };
+        let to = tx.to.map(|a| a.hash).unwrap_or_default();
 
         TransactionDto {
             tx_hash: tx.hash.clone(),
             chain_id: chain.id,
             chain_name: chain.name.clone(),
-            from: tx.from.clone(),
-            to: tx.to.clone(),
             value_formatted: format!(
                 "{} {}",
                 format_wei(value_wei, chain.native_decimals),
@@ -271,9 +330,11 @@ impl ExplorerClient {
             ),
             timestamp,
             time_ago: format_time_ago(timestamp),
-            direction: direction(&tx.from, &tx.to, wallet).into(),
+            direction: direction(&tx.from.hash, &to, wallet).into(),
+            from: tx.from.hash,
+            to,
             status: status.into(),
-            block_number,
+            block_number: tx.block_number.unwrap_or(0),
             explorer_url: tx_explorer_url(&chain.explorer_url, &tx.hash),
         }
     }
@@ -380,6 +441,40 @@ mod tests {
         }
     }
 
+    const WALLET: &str = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
+
+    /// Mock route of the transactions endpoint under `base` (such as `/eth/api`).
+    fn tx_route(base: &str) -> String {
+        format!("{base}/v2/addresses/{WALLET}/transactions")
+    }
+
+    /// Unix seconds (below one day) as the explorer's timestamp text.
+    fn utc_timestamp(ts: u64) -> String {
+        assert!(ts < 86_400);
+        format!(
+            "1970-01-01T{:02}:{:02}:{:02}.000000Z",
+            ts / 3600,
+            ts % 3600 / 60,
+            ts % 60
+        )
+    }
+
+    #[test]
+    fn parses_utc_timestamps() {
+        assert_eq!(parse_utc_timestamp("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(
+            parse_utc_timestamp("2026-12-09T06:55:36.000000Z"),
+            Some(1_796_799_336)
+        );
+        assert_eq!(
+            parse_utc_timestamp("2024-02-29T23:59:59.5Z"),
+            Some(1_709_251_199)
+        );
+        assert_eq!(parse_utc_timestamp("2026-12-09T06:55:36+01:00"), None);
+        assert_eq!(parse_utc_timestamp("2026-13-09T06:55:36Z"), None);
+        assert_eq!(parse_utc_timestamp("not a date"), None);
+    }
+
     fn build_txlist_envelope(prefix: &str, timestamps: &[u64]) -> String {
         let items: Vec<serde_json::Value> = timestamps
             .iter()
@@ -387,21 +482,16 @@ mod tests {
             .map(|(idx, ts)| {
                 serde_json::json!({
                     "hash": format!("0x{prefix}{idx:04x}"),
-                    "blockNumber": "100",
-                    "timeStamp": ts.to_string(),
-                    "from": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
-                    "to": "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+                    "block_number": 100,
+                    "timestamp": utc_timestamp(*ts),
+                    "from": { "hash": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266" },
+                    "to": { "hash": "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045" },
                     "value": "1000000000000000000",
-                    "isError": "0"
+                    "status": "ok"
                 })
             })
             .collect();
-        serde_json::json!({
-            "status": "1",
-            "message": "OK",
-            "result": items,
-        })
-        .to_string()
+        serde_json::json!({ "items": items, "next_page_params": null }).to_string()
     }
 
     async fn spawn_mock_explorer_server(
@@ -459,10 +549,10 @@ mod tests {
         let over_limit_ts: Vec<u64> = (1..=25).collect();
 
         let mut map = HashMap::new();
-        map.insert("/eth/api".into(), build_txlist_envelope("ee", &eth_ts));
-        map.insert("/base/api".into(), build_txlist_envelope("bb", &base_ts));
+        map.insert(tx_route("/eth/api"), build_txlist_envelope("ee", &eth_ts));
+        map.insert(tx_route("/base/api"), build_txlist_envelope("bb", &base_ts));
         map.insert(
-            "/arb/api".into(),
+            tx_route("/arb/api"),
             build_txlist_envelope("aa", &over_limit_ts),
         );
         let (host, _) = spawn_mock_explorer_server(std::sync::Arc::new(map)).await;
@@ -521,16 +611,16 @@ mod tests {
     }
 
     /// Direct mode hits direct Blockscout URLs, proxy mode hits
-    /// `/explorer/{slug}/api?module=account&action=txlist...`, and `421614` makes `0` HTTP requests.
+    /// `/explorer/{slug}/api/v2/addresses/{address}/transactions`, and `421614` makes `0` HTTP requests.
     #[tokio::test]
     async fn fetch_history_switches_direct_vs_proxy_url_and_skips_421614() {
         let mut direct_routes = HashMap::new();
         direct_routes.insert(
-            "/direct/eth/api".into(),
+            tx_route("/direct/eth/api"),
             build_txlist_envelope("dd", &[500]),
         );
         direct_routes.insert(
-            "/direct/sep/api".into(),
+            tx_route("/direct/sep/api"),
             build_txlist_envelope("ds", &[600]),
         );
         let (direct_host, direct_hits) =
@@ -538,11 +628,11 @@ mod tests {
 
         let mut proxy_routes = HashMap::new();
         proxy_routes.insert(
-            "/explorer/ethereum/api".into(),
+            tx_route("/explorer/ethereum/api"),
             build_txlist_envelope("pe", &[700]),
         );
         proxy_routes.insert(
-            "/explorer/sepolia/api".into(),
+            tx_route("/explorer/sepolia/api"),
             build_txlist_envelope("ps", &[800]),
         );
         let (proxy_host, proxy_hits) =
@@ -569,16 +659,8 @@ mod tests {
         {
             let d_reqs = direct_hits.lock().expect("direct lock");
             assert_eq!(d_reqs.len(), 2);
-            assert!(
-                d_reqs.iter().any(|r| r.starts_with(
-                    "/direct/eth/api?module=account&action=txlist&address=0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266&sort=desc&page=1&offset=20"
-                ))
-            );
-            assert!(
-                d_reqs.iter().any(|r| r.starts_with(
-                    "/direct/sep/api?module=account&action=txlist&address=0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266&sort=desc&page=1&offset=20"
-                ))
-            );
+            assert!(d_reqs.iter().any(|r| r == &tx_route("/direct/eth/api")));
+            assert!(d_reqs.iter().any(|r| r == &tx_route("/direct/sep/api")));
             assert!(proxy_hits.lock().expect("proxy lock").is_empty());
         }
 
@@ -592,14 +674,14 @@ mod tests {
             let p_reqs = proxy_hits.lock().expect("proxy lock");
             assert_eq!(p_reqs.len(), 2);
             assert!(
-                p_reqs.iter().any(|r| r.starts_with(
-                    "/explorer/ethereum/api?module=account&action=txlist&address=0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266&sort=desc&page=1&offset=20"
-                ))
+                p_reqs
+                    .iter()
+                    .any(|r| r == &tx_route("/explorer/ethereum/api"))
             );
             assert!(
-                p_reqs.iter().any(|r| r.starts_with(
-                    "/explorer/sepolia/api?module=account&action=txlist&address=0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266&sort=desc&page=1&offset=20"
-                ))
+                p_reqs
+                    .iter()
+                    .any(|r| r == &tx_route("/explorer/sepolia/api"))
             );
             // Direct server received zero additional requests, and 421614 made zero requests.
             assert_eq!(direct_hits.lock().expect("direct lock").len(), 2);
