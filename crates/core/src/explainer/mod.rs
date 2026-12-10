@@ -3,7 +3,7 @@
 //! Generates clear descriptions of what a transaction does,
 //! combining parsed action data, security verdict, and routing info.
 //!
-//! Unlike txguard's internal `build_description`, this module produces
+//! Unlike txguard's internal `describe_action`, this module produces
 //! user-facing text with shortened addresses and formatted amounts.
 
 use alloy_primitives::{Address, U256};
