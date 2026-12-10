@@ -180,7 +180,7 @@ function TxGuardScreen() {
         {header}
         <ScrollView
           className="flex-1"
-          contentContainerStyle={{ paddingBottom: 16 }}
+          contentContainerStyle={{ paddingBottom: 24 }}
         >
           <View
             // eslint-disable-next-line react-native/no-inline-styles
@@ -251,7 +251,9 @@ function TxGuardScreen() {
         </ScrollView>
 
         <View
-          className="px-6"
+          // The findings scroll under this bar: the border and top padding
+          // keep the last finding from running into the buttons.
+          className="border-t border-line px-6 pt-3"
           style={{ paddingBottom: insets.bottom + 16 }}
         >
           <Button
