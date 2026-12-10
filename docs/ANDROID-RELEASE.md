@@ -148,7 +148,7 @@ Android installs an update only when its `versionCode` is higher than the instal
 
 - Every published artifact — GitHub APK or Google Play AAB — takes the next unused integer. Never publish two different builds under one `versionCode`.
 - When the same commit goes to both channels, build the APK and the AAB with the **same** `-PversionCode` and `-PversionName`.
-- History: `1` — `v2.0.0` APK (GitHub Releases); `2` — `2.0.0` AAB (first Google Play upload, same code as `v2.0.0`). The next release on any channel starts at `3`.
+- History: `1` — `v2.0.0` APK (GitHub Releases); `2` — `2.0.0` AAB (first Google Play upload, same code as `v2.0.0`); `3` — `2.0.1` AAB and `v2.0.1` APK. The next release on any channel starts at `4`.
 
 ### 7.2 Generate the upload keystore (one-time)
 
