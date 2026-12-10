@@ -102,6 +102,60 @@ if (keystorePropertiesFile.exists()) {
 def allowUnsignedRelease = project.findProperty("allowUnsignedRelease")?.toString()?.toBoolean() == true
 
 /**
+ * Google Play upload signing, selected with -PplayUpload=true.
+ *
+ * Google Play accepts new apps only as an Android App Bundle (AAB). The bundle
+ * is signed with a separate upload key; Google Play re-signs the APKs it
+ * delivers with the app-signing key (Play App Signing). The two keys are kept
+ * apart on purpose:
+ *
+ *   - bundleRelease requires -PplayUpload=true and signs with the upload key
+ *     from upload-keystore.properties (gitignored);
+ *   - assembleRelease / installRelease sign with the app-signing key from
+ *     keystore.properties and refuse -PplayUpload=true.
+ *
+ * The upload keystore password comes from the `password` entry of
+ * upload-keystore.properties or, when that entry is absent, from the
+ * MEROS_UPLOAD_KEYSTORE_PASSWORD environment variable, so it does not have to
+ * be written to disk. See upload-keystore.properties.example and
+ * docs/ANDROID-RELEASE.md.
+ */
+def playUpload = project.findProperty("playUpload")?.toString()?.toBoolean() == true
+def uploadPropertiesFile = rootProject.file("upload-keystore.properties")
+def uploadSigning = null
+if (playUpload && uploadPropertiesFile.exists()) {
+    def uploadProperties = new Properties()
+    uploadPropertiesFile.withInputStream { uploadProperties.load(it) }
+    def uploadPassword = uploadProperties['password'] ?: System.getenv("MEROS_UPLOAD_KEYSTORE_PASSWORD")
+    if (uploadProperties['storeFile'] && uploadProperties['keyAlias'] && uploadPassword) {
+        uploadSigning = [
+            storeFile: uploadProperties['storeFile'],
+            keyAlias : uploadProperties['keyAlias'],
+            password : uploadPassword,
+        ]
+    }
+}
+
+/**
+ * Store-screenshot build, selected with -PscreenshotBuild=true.
+ *
+ * MainActivity sets FLAG_SECURE, which blocks screenshots. The property adds
+ * a separate `screenshots` build type — the only one whose
+ * BuildConfig.SCREENSHOTS_ALLOWED is true. It has its own applicationId
+ * (com.meroswallet.screenshots), its own launcher name, and the Android debug
+ * key, so it installs next to the real app and can never be published or
+ * update it. Without the property the build type does not exist; with it,
+ * release and bundle tasks are refused (see the taskGraph guard below).
+ */
+def screenshotBuild = project.findProperty("screenshotBuild")?.toString()?.toBoolean() == true
+if (screenshotBuild && playUpload) {
+    throw new GradleException(
+        "-PscreenshotBuild=true cannot be combined with -PplayUpload=true: " +
+        "a screenshot build is never published."
+    )
+}
+
+/**
  * The preferred build flavor of JavaScriptCore (JSC)
  *
  * For example, to use the international variant, you can use:
@@ -133,6 +187,12 @@ android {
         versionName (project.hasProperty('versionName')
             ? project.property('versionName').toString()
             : "1.0.0")
+        // FLAG_SECURE stays on unless the build type overrides this (only
+        // `screenshots` does).
+        buildConfigField "boolean", "SCREENSHOTS_ALLOWED", "false"
+    }
+    buildFeatures {
+        buildConfig true
     }
     signingConfigs {
         debug {
@@ -152,6 +212,15 @@ android {
                 enableV3Signing true
             }
         }
+        if (uploadSigning != null) {
+            // Signs the AAB only (JAR signature); never used for an APK.
+            upload {
+                storeFile file(uploadSigning.storeFile)
+                storePassword uploadSigning.password
+                keyAlias uploadSigning.keyAlias
+                keyPassword uploadSigning.password
+            }
+        }
     }
     buildTypes {
         debug {
@@ -162,11 +231,33 @@ android {
             // at execution time via the taskGraph guard below, rather than
             // silently producing a debug-signed artifact. Debug builds stay
             // usable without a keystore — the guard only fires for release tasks.
-            if (releaseSigning != null) {
+            //
+            // With -PplayUpload=true the only signing key in reach is the
+            // upload key; the app-signing key is never attached to a bundle.
+            if (playUpload) {
+                if (uploadSigning != null) {
+                    signingConfig signingConfigs.upload
+                }
+            } else if (releaseSigning != null) {
                 signingConfig signingConfigs.release
             }
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
+        }
+        if (screenshotBuild) {
+            // Release-like (bundled JS, not debuggable) but unpublishable:
+            // different applicationId, debug key, screenshots allowed.
+            // Launcher name: src/screenshots/res/values/strings.xml.
+            screenshots {
+                initWith release
+                matchingFallbacks = ['release']
+                // The React Native plugin sets this placeholder only for the
+                // build types it knows; same value as release.
+                manifestPlaceholders["usesCleartextTraffic"] = "false"
+                applicationIdSuffix ".screenshots"
+                signingConfig signingConfigs.debug
+                buildConfigField "boolean", "SCREENSHOTS_ALLOWED", "true"
+            }
         }
     }
     sourceSets {
@@ -199,18 +290,75 @@ dependencies {
 }
 
 // Fail local release builds that have no keystore, instead of silently shipping
-// an unsigned or debug-signed artifact. Debug builds keep working without a
-// keystore, and secretless CI build verification passes -PallowUnsignedRelease=true.
+// an unsigned or debug-signed artifact, and keep each key on its own artifact:
+// the app-signing key signs APKs, the Google Play upload key signs the AAB.
+// Debug builds keep working without a keystore, and secretless CI build
+// verification passes -PallowUnsignedRelease=true.
 gradle.taskGraph.whenReady { graph ->
-    def needsRelease = graph.allTasks.any { task ->
-        task.project == project && task.name ==~ /(?i)(assemble|bundle|install)Release/
+    def releaseTasks = graph.allTasks.findAll { it.project == project }*.name
+    // packageRelease is the task that writes and signs the release APK;
+    // bundleRelease does not depend on it. The worker tasks are matched too,
+    // so that calling one of them directly cannot skip a check below:
+    // packageReleaseBundle and signReleaseBundle write and sign the AAB,
+    // packageReleaseUniversalApk writes an APK from the bundle.
+    def buildsApk = releaseTasks.any {
+        it ==~ /(?i)(assemble|install|package)Release|packageReleaseUniversalApk/
     }
-    if (needsRelease && releaseSigning == null && !allowUnsignedRelease) {
+    def buildsBundle = releaseTasks.any {
+        it ==~ /(?i)bundleRelease|(package|sign)ReleaseBundle/
+    }
+    if (screenshotBuild && (buildsApk || buildsBundle ||
+            releaseTasks.any {
+                it ==~ /(?i)bundleScreenshots|(package|sign)ScreenshotsBundle|packageScreenshotsUniversalApk/
+            })) {
+        throw new GradleException(
+            "-PscreenshotBuild=true builds only the debug-signed screenshot APK " +
+            "(assembleScreenshots).\n" +
+            "It cannot be combined with release or bundle tasks: a build that allows " +
+            "screenshots is never published.\n" +
+            "See docs/ANDROID-RELEASE.md."
+        )
+    }
+    if (buildsApk && playUpload) {
+        throw new GradleException(
+            "-PplayUpload=true signs only the Google Play bundle (bundleRelease).\n" +
+            "Release APKs are signed with the app-signing key: run assembleRelease " +
+            "without -PplayUpload.\n" +
+            "See docs/ANDROID-RELEASE.md."
+        )
+    }
+    if (buildsApk && releaseSigning == null && !allowUnsignedRelease) {
         throw new GradleException(
             "Release build requires mobile/android/keystore.properties.\n" +
             "Copy keystore.properties.example and fill it in with your local " +
             "offline signing key.\n" +
             "See docs/ANDROID-RELEASE.md."
+        )
+    }
+    if (buildsBundle && !playUpload && releaseSigning != null) {
+        // Without -PplayUpload the release build type carries the app-signing
+        // key (keystore.properties is present), and -PallowUnsignedRelease must
+        // not turn that into an app-key-signed bundle.
+        throw new GradleException(
+            "A bundle must never be signed with the app-signing key, and " +
+            "mobile/android/keystore.properties is present.\n" +
+            "Build the Google Play bundle with -PplayUpload=true (upload key).\n" +
+            "See docs/ANDROID-RELEASE.md."
+        )
+    }
+    if (buildsBundle && !playUpload && !allowUnsignedRelease) {
+        throw new GradleException(
+            "bundleRelease builds the Google Play bundle and requires -PplayUpload=true, " +
+            "so that it is signed with the upload key and never with the app-signing key.\n" +
+            "See docs/ANDROID-RELEASE.md."
+        )
+    }
+    if (buildsBundle && playUpload && uploadSigning == null && !allowUnsignedRelease) {
+        throw new GradleException(
+            "-PplayUpload=true requires mobile/android/upload-keystore.properties with " +
+            "storeFile and keyAlias, and the keystore password either in its `password` " +
+            "entry or in MEROS_UPLOAD_KEYSTORE_PASSWORD.\n" +
+            "Copy upload-keystore.properties.example. See docs/ANDROID-RELEASE.md."
         )
     }
 }

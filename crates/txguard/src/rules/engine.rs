@@ -74,7 +74,7 @@ impl RulesEngine {
             action
         };
 
-        let description = build_description(parsed, &findings);
+        let description = describe_action(parsed);
 
         Verdict {
             action,
@@ -144,26 +144,30 @@ fn parse_batch_call(call: &BatchCall) -> ParsedTransaction {
     })
 }
 
-/// Build a human-readable description from parsed transaction and findings.
-fn build_description(parsed: &ParsedTransaction, findings: &[Finding]) -> String {
-    let base = describe_action(parsed);
-
-    if findings.is_empty() {
-        base
+/// Format a wei amount as ETH: exact, without trailing zeros
+/// (`1_500_000_000_000_000_000` → `"1.5"`, `1` → `"0.000000000000000001"`).
+fn format_eth(wei: alloy_primitives::U256) -> String {
+    const DECIMALS: usize = 18;
+    let digits = format!("{wei:0>width$}", width = DECIMALS + 1);
+    let (whole, fraction) = digits.split_at(digits.len() - DECIMALS);
+    let fraction = fraction.trim_end_matches('0');
+    if fraction.is_empty() {
+        whole.to_string()
     } else {
-        let warnings: Vec<&str> = findings.iter().map(|f| f.description.as_str()).collect();
-        format!("{}. Warnings: {}", base, warnings.join("; "))
+        format!("{whole}.{fraction}")
     }
 }
 
-/// Describe a single parsed action. Batch calls are listed individually;
+/// Describe a single parsed action — what the transaction does, without the
+/// findings (callers show `Verdict::findings` next to it). Batch calls are
+/// listed individually;
 /// a nested batch is named but not expanded (same depth limit as
 /// [`analyze_batch_calls`] — attacker-controlled calldata could otherwise
 /// force unbounded recursion).
 fn describe_action(parsed: &ParsedTransaction) -> String {
     match &parsed.action {
         TransactionAction::NativeTransfer => {
-            format!("Transfer {} wei to {}", parsed.value, parsed.to)
+            format!("Transfer {} ETH to {}", format_eth(parsed.value), parsed.to)
         }
         TransactionAction::TokenTransfer { to, amount } => {
             format!(
@@ -204,10 +208,17 @@ fn describe_action(parsed: &ParsedTransaction) -> String {
             }
         }
         TransactionAction::Permit { spender, value, .. } => {
-            format!(
-                "Sign permit allowing {} to spend {} tokens from contract {}",
-                spender, value, parsed.to
-            )
+            if *value == alloy_primitives::U256::MAX {
+                format!(
+                    "Sign permit allowing {} to spend UNLIMITED tokens from contract {}",
+                    spender, parsed.to
+                )
+            } else {
+                format!(
+                    "Sign permit allowing {} to spend {} tokens from contract {}",
+                    spender, value, parsed.to
+                )
+            }
         }
         TransactionAction::Batch { calls } => {
             let mut parts = Vec::with_capacity(calls.len());
@@ -252,6 +263,72 @@ mod tests {
             action: TransactionAction::TokenApproval { spender, amount },
             function_name: Some("approve".into()),
             function_selector: Some([0x09, 0x5e, 0xa7, 0xb3]),
+        }
+    }
+
+    fn describe(action: TransactionAction, value: U256) -> String {
+        describe_action(&ParsedTransaction {
+            to: address!("dAC17F958D2ee523a2206206994597C13D831ec7"),
+            value,
+            action,
+            function_name: None,
+            function_selector: None,
+        })
+    }
+
+    #[test]
+    fn format_eth_is_exact_and_trimmed() {
+        assert_eq!(format_eth(U256::ZERO), "0");
+        assert_eq!(format_eth(U256::from(1u64)), "0.000000000000000001");
+        assert_eq!(format_eth(U256::from(1_500_000_000_000_000_000u64)), "1.5");
+        assert_eq!(format_eth(U256::from(2_000_000_000_000_000_000u64)), "2");
+        assert_eq!(format_eth(U256::from(33_000_000_000_000_000u64)), "0.033");
+    }
+
+    #[test]
+    fn native_transfer_is_described_in_eth() {
+        let desc = describe(
+            TransactionAction::NativeTransfer,
+            U256::from(33_000_000_000_000_000u64),
+        );
+        assert!(desc.starts_with("Transfer 0.033 ETH to "), "{desc}");
+        assert!(!desc.contains("wei"), "{desc}");
+    }
+
+    #[test]
+    fn unlimited_permit_is_described_as_unlimited() {
+        let spender = address!("1111111111111111111111111111111111111111");
+        let permit = |value| TransactionAction::Permit {
+            owner: address!("00000000000000000000000000000000000A11CE"),
+            spender,
+            value,
+            deadline: U256::from(1_700_000_000u64),
+        };
+        let unlimited = describe(permit(U256::MAX), U256::ZERO);
+        assert!(unlimited.contains("spend UNLIMITED tokens"), "{unlimited}");
+        assert!(!unlimited.contains(&U256::MAX.to_string()), "{unlimited}");
+
+        let limited = describe(permit(U256::from(1_000_000u64)), U256::ZERO);
+        assert!(limited.contains("spend 1000000 tokens"), "{limited}");
+    }
+
+    #[test]
+    fn description_does_not_repeat_findings() {
+        let unknown = address!("1111111111111111111111111111111111111111");
+        let parsed = make_approval(unknown, U256::MAX);
+        let verdict = RulesEngine::new().analyze(&parsed);
+        assert!(!verdict.findings.is_empty());
+        assert!(
+            !verdict.description.contains("Warnings"),
+            "{}",
+            verdict.description
+        );
+        for finding in &verdict.findings {
+            assert!(
+                !verdict.description.contains(&finding.description),
+                "{}",
+                verdict.description
+            );
         }
     }
 

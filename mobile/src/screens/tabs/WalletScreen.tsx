@@ -428,7 +428,9 @@ function WalletScreen() {
   );
 
   return (
-    <View className="flex-1 bg-canvas">
+    // The top inset pads the screen, not the list content: rows that scroll
+    // up are clipped below the status bar instead of sliding under it.
+    <View className="flex-1 bg-canvas" style={{ paddingTop: insets.top + 8 }}>
       <FlatList
         data={items}
         keyExtractor={(item) => item.key}
@@ -436,10 +438,7 @@ function WalletScreen() {
         ListHeaderComponent={header}
         refreshing={refreshing}
         onRefresh={handleRefresh}
-        contentContainerStyle={{
-          paddingTop: insets.top + 8,
-          paddingBottom: dockClearance,
-        }}
+        contentContainerStyle={{ paddingBottom: dockClearance }}
       />
       <NetworkFilterSheet
         isOpen={sheetOpen}

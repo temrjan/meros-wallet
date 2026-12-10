@@ -881,23 +881,24 @@ mod tests {
             .iter()
             .enumerate()
             .map(|(idx, ts)| {
+                assert!(*ts < 86_400);
                 serde_json::json!({
                     "hash": format!("0x{prefix}{idx:04x}"),
-                    "blockNumber": "200",
-                    "timeStamp": ts.to_string(),
-                    "from": wallet,
-                    "to": "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+                    "block_number": 200,
+                    "timestamp": format!(
+                        "1970-01-01T{:02}:{:02}:{:02}.000000Z",
+                        ts / 3600,
+                        ts % 3600 / 60,
+                        ts % 60
+                    ),
+                    "from": { "hash": wallet },
+                    "to": { "hash": "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045" },
                     "value": "500000000000000000",
-                    "isError": "0"
+                    "status": "ok"
                 })
             })
             .collect();
-        serde_json::json!({
-            "status": "1",
-            "message": "OK",
-            "result": items,
-        })
-        .to_string()
+        serde_json::json!({ "items": items, "next_page_params": null }).to_string()
     }
 
     async fn spawn_http_mock(
@@ -1026,26 +1027,32 @@ mod tests {
 
         let mut direct_routes = HashMap::new();
         direct_routes.insert(
-            "/direct/ethereum/api".into(),
+            format!("/direct/ethereum/api/v2/addresses/{wallet_addr_str}/transactions"),
             ("200 OK", txlist_json("de", &eth_ts, &wallet_addr_str)),
         );
         direct_routes.insert(
-            "/direct/base/api".into(),
+            format!("/direct/base/api/v2/addresses/{wallet_addr_str}/transactions"),
             ("200 OK", txlist_json("db", &base_ts, &wallet_addr_str)),
         );
-        direct_routes.insert("/direct/sepolia/api".into(), ("200 OK", empty_txs.clone()));
+        direct_routes.insert(
+            format!("/direct/sepolia/api/v2/addresses/{wallet_addr_str}/transactions"),
+            ("200 OK", empty_txs.clone()),
+        );
         let (direct_host, direct_hits) = spawn_http_mock(Arc::new(direct_routes)).await;
 
         let mut proxy_routes = HashMap::new();
         proxy_routes.insert(
-            "/explorer/ethereum/api".into(),
+            format!("/explorer/ethereum/api/v2/addresses/{wallet_addr_str}/transactions"),
             ("200 OK", txlist_json("pe", &eth_ts, &wallet_addr_str)),
         );
         proxy_routes.insert(
-            "/explorer/base/api".into(),
+            format!("/explorer/base/api/v2/addresses/{wallet_addr_str}/transactions"),
             ("200 OK", txlist_json("pb", &base_ts, &wallet_addr_str)),
         );
-        proxy_routes.insert("/explorer/sepolia/api".into(), ("200 OK", empty_txs));
+        proxy_routes.insert(
+            format!("/explorer/sepolia/api/v2/addresses/{wallet_addr_str}/transactions"),
+            ("200 OK", empty_txs),
+        );
         let (proxy_host, proxy_hits) = spawn_http_mock(Arc::new(proxy_routes)).await;
 
         let mut direct_urls = HashMap::new();
@@ -1167,17 +1174,17 @@ mod tests {
             assert!(
                 p_reqs
                     .iter()
-                    .any(|r| r.starts_with("/explorer/ethereum/api?module=account&action=txlist"))
+                    .any(|r| r.starts_with("/explorer/ethereum/api/v2/addresses/"))
             );
             assert!(
                 p_reqs
                     .iter()
-                    .any(|r| r.starts_with("/explorer/base/api?module=account&action=txlist"))
+                    .any(|r| r.starts_with("/explorer/base/api/v2/addresses/"))
             );
             assert!(
                 p_reqs
                     .iter()
-                    .any(|r| r.starts_with("/explorer/sepolia/api?module=account&action=txlist"))
+                    .any(|r| r.starts_with("/explorer/sepolia/api/v2/addresses/"))
             );
             assert!(!p_reqs.iter().any(|r| r.contains("arbitrum-sepolia")));
         }
