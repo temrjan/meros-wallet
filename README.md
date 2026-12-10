@@ -164,6 +164,12 @@ cargo run -p meros-api
 
 ### CLI Examples
 
+Install the CLI without cloning the repository:
+
+```bash
+cargo install --git https://github.com/temrjan/meros-wallet meros
+```
+
 #### Transaction Security Analysis
 
 ```bash
@@ -176,7 +182,7 @@ meros decode \
 # Exit codes: 0=allow, 1=warn, 2=block
 meros analyze \
   --to 0xdAC17F958D2ee523a2206206994597C13D831ec7 \
-  --data 0x095ea7b3ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+  --data 0x095ea7b3000000000000000000000000000000000000000000000000000000000000deadffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
 ```
 
 #### Wallet Operations
