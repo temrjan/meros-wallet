@@ -15,10 +15,8 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
-import {
-  BottomSheetModal,
-  BottomSheetView,
-} from '@gorhom/bottom-sheet';
+import { BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet';
+import { BackHandler } from 'react-native';
 import { cssInterop } from 'nativewind';
 import { usePalette } from '../hooks/usePalette';
 
@@ -50,7 +48,10 @@ export function Modal({
   // The sheet's own surface (handle strip and the area below the content)
   // is white by default; paint it like the content so no strip shows when
   // the sheet is dragged past its content.
-  const backgroundStyle = useMemo(() => ({ backgroundColor: p.canvas }), [p.canvas]);
+  const backgroundStyle = useMemo(
+    () => ({ backgroundColor: p.canvas }),
+    [p.canvas],
+  );
 
   const resolvedSnapPoints = useMemo(
     () => snapPoints ?? (variant === 'fullscreen' ? ['100%'] : ['50%']),
@@ -68,6 +69,17 @@ export function Modal({
     } else {
       ref.current?.dismiss();
     }
+  }, [isOpen]);
+
+  // Android Back closes an open sheet instead of leaving the app. Registered
+  // only while open, so it sits above the navigator's own Back handling.
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      ref.current?.dismiss();
+      return true;
+    });
+    return () => sub.remove();
   }, [isOpen]);
 
   // The sheet closed itself (swipe-down). Record that before telling the
