@@ -176,235 +176,236 @@ function SettingsScreen() {
   const badge = BADGE_CLASSES[recovery.tone];
 
   return (
-    <ScrollView
-      className="flex-1 bg-canvas"
-      contentContainerStyle={{
-        paddingTop: insets.top + 16,
-        paddingBottom: dockClearance,
-      }}
-    >
-      <Text className="text-ink-primary font-serif-medium text-[30px] mx-5 mb-2">
-        Settings
-      </Text>
+    // The top inset pads the screen, not the scroll content: content that
+    // scrolls up is clipped below the status bar instead of sliding under it.
+    <View className="flex-1 bg-canvas" style={{ paddingTop: insets.top + 16 }}>
+      <ScrollView
+        className="flex-1"
+        contentContainerStyle={{ paddingBottom: dockClearance }}
+      >
+        <Text className="text-ink-primary font-serif-medium text-[30px] mx-5 mb-2">
+          Settings
+        </Text>
 
-      <Section title="Appearance">
-        <View className="p-2.5">
-          <ThemeSwitcher />
-        </View>
-      </Section>
-
-      <Section title="Security">
-        {/*
-          Biometric consent (finding #11). Rendered only where the device can
-          actually do it — offering a switch that cannot work is worse than
-          offering nothing. Turning it on makes the unlock screen start
-          biometry by itself; turning it off leaves PIN-only entry, which
-          works on its own and shows no system dialog.
-        */}
-        {biometryAvailable && (
-          <View className="flex-row items-center justify-between border-b border-line px-4 py-3.5">
-            <Text className="text-ink-primary text-[14.5px] flex-1 mr-3">
-              Unlock with biometrics
-            </Text>
-            <Switch
-              value={biometricOptIn !== false}
-              onValueChange={setBiometricOptIn}
-              accessibilityLabel="Unlock with biometrics"
-            />
+        <Section title="Appearance">
+          <View className="p-2.5">
+            <ThemeSwitcher />
           </View>
-        )}
+        </Section>
 
-        <View className="border-b border-line px-4 py-3.5">
-          <Text className="text-ink-primary text-[14.5px] mb-2">
-            Auto-lock after inactivity
-          </Text>
-          <View className="flex-row gap-1.5">
-            {TIMEOUT_OPTIONS.map((opt) => {
-              const active = lockTimeoutSec === opt.value;
-              return (
-                <TouchableOpacity
-                  key={opt.value}
-                  onPress={() => setLockTimeoutSec(opt.value)}
-                  accessibilityLabel={`Set lock timeout to ${opt.spoken}`}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                  className={`flex-1 items-center rounded-rw-sm border py-2 ${
-                    active ? 'bg-ink border-ink' : 'bg-surface border-line'
-                  }`}
-                >
-                  <Text
-                    className={`text-sm font-semibold ${
-                      active ? 'text-paper' : 'text-ink-primary'
+        <Section title="Security">
+          {/*
+            Biometric consent (finding #11). Rendered only where the device can
+            actually do it — offering a switch that cannot work is worse than
+            offering nothing. Turning it on makes the unlock screen start
+            biometry by itself; turning it off leaves PIN-only entry, which
+            works on its own and shows no system dialog.
+          */}
+          {biometryAvailable && (
+            <View className="flex-row items-center justify-between border-b border-line px-4 py-3.5">
+              <Text className="text-ink-primary text-[14.5px] flex-1 mr-3">
+                Unlock with biometrics
+              </Text>
+              <Switch
+                value={biometricOptIn !== false}
+                onValueChange={setBiometricOptIn}
+                accessibilityLabel="Unlock with biometrics"
+              />
+            </View>
+          )}
+
+          <View className="border-b border-line px-4 py-3.5">
+            <Text className="text-ink-primary text-[14.5px] mb-2">
+              Auto-lock after inactivity
+            </Text>
+            <View className="flex-row gap-1.5">
+              {TIMEOUT_OPTIONS.map((opt) => {
+                const active = lockTimeoutSec === opt.value;
+                return (
+                  <TouchableOpacity
+                    key={opt.value}
+                    onPress={() => setLockTimeoutSec(opt.value)}
+                    accessibilityLabel={`Set lock timeout to ${opt.spoken}`}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    className={`flex-1 items-center rounded-rw-sm border py-2 ${
+                      active ? 'bg-ink border-ink' : 'bg-surface border-line'
                     }`}
                   >
-                    {opt.label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </View>
-
-        <TouchableOpacity
-          onPress={() => {
-            handleLockNow().catch(() => undefined);
-          }}
-          accessibilityLabel="Lock wallet now"
-          accessibilityRole="button"
-          className="flex-row items-center justify-between border-b border-line px-4 py-3.5"
-        >
-          <Text className="text-ink-primary text-[14.5px]">Lock wallet now</Text>
-          <Lock color={p.ink.muted} size={18} />
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          onPress={
-            recoveryTarget === undefined
-              ? undefined
-              : () => navigation.navigate('BackupPhrase', { screen: recoveryTarget })
-          }
-          disabled={recoveryTarget === undefined}
-          accessibilityLabel={`Recovery phrase, ${recovery.status}`}
-          accessibilityRole="button"
-          accessibilityState={{ disabled: recoveryTarget === undefined }}
-          className="flex-row items-center justify-between px-4 py-3.5"
-        >
-          <View className="flex-1 mr-3">
-            <Text className="text-ink-primary text-[14.5px]">Recovery phrase</Text>
-            <Text className="text-ink-muted text-xs mt-0.5">{recovery.status}</Text>
-          </View>
-          <View className={`rounded-rw-pill px-2.5 py-1 ${badge.box}`}>
-            <Text className={`text-xs font-semibold ${badge.text}`}>{recovery.badge}</Text>
-          </View>
-        </TouchableOpacity>
-      </Section>
-      <Text className="text-ink-muted text-xs mx-5 -mt-2 mb-3">
-        If your device supports biometrics, you can unlock without entering
-        your PIN.
-      </Text>
-
-      <Section title="Privacy">
-        <View className="flex-row items-center justify-between px-4 py-3.5">
-          <View className="flex-1 mr-3">
-            <Text className="text-ink-primary text-[14.5px]">Proxy routing</Text>
-            <Text className="text-ink-muted text-xs mt-0.5">
-              Hide your IP address from RPC nodes and explorers by routing
-              requests through the Meros Wallet relay on Cloudflare. Cloudflare
-              itself sees your IP address and your wallet address.
-            </Text>
-          </View>
-          <Switch
-            value={proxyEnabled}
-            onValueChange={setProxyEnabled}
-            accessibilityLabel="Toggle proxy routing"
-          />
-        </View>
-      </Section>
-
-      <Section title="Smart account · EIP-7702">
-        <View className="px-4 py-3">
-          <SmartAccountSection />
-        </View>
-      </Section>
-
-      <Section title="Advanced">
-        <TouchableOpacity
-          onPress={() => navigation.navigate('TransactionInspector')}
-          accessibilityLabel="Transaction Inspector"
-          accessibilityRole="button"
-          className="flex-row items-center justify-between px-4 py-3.5"
-        >
-          <View className="flex-1 pr-3">
-            <Text className="text-ink-primary text-[14.5px]">
-              Transaction Inspector
-            </Text>
-            <Text className="text-ink-muted text-xs mt-0.5">
-              Check any transaction with TxGuard before you sign it elsewhere.
-            </Text>
-          </View>
-          <ChevronRight color={p.ink.muted} size={16} />
-        </TouchableOpacity>
-      </Section>
-
-      <Section title="About">
-        <View className="flex-row items-center justify-between border-b border-line px-4 py-3.5">
-          <Text className="text-ink-primary text-[14.5px]">Version</Text>
-          <Text accessibilityLabel="App version" className="text-ink-muted text-sm font-mono">
-            {version === undefined ? '…' : version ?? 'Unknown'}
-          </Text>
-        </View>
-        <TouchableOpacity
-          onPress={() => openUrl(SOURCE_CODE_URL)}
-          accessibilityLabel="Open source code"
-          accessibilityRole="link"
-          className="flex-row items-center justify-between border-b border-line px-4 py-3.5"
-        >
-          <Text className="text-ink-primary text-[14.5px]">Source code</Text>
-          <ExternalLink color={p.ink.muted} size={16} />
-        </TouchableOpacity>
-        <TouchableOpacity
-          onPress={() => openUrl(PRIVACY_POLICY_URL)}
-          accessibilityLabel="Open privacy policy"
-          accessibilityRole="link"
-          className="flex-row items-center justify-between px-4 py-3.5"
-        >
-          <Text className="text-ink-primary text-[14.5px]">Privacy policy</Text>
-          <ExternalLink color={p.ink.muted} size={16} />
-        </TouchableOpacity>
-      </Section>
-
-      {__DEV__ && (
-        <>
-          <Section title="Developer">
-            <View className="gap-2 p-3">
-              <Button
-                variant="secondary"
-                onPress={() => navigation.navigate('__DevHarness')}
-                accessibilityLabel="Open FFI DevHarness"
-              >
-                Open FFI DevHarness
-              </Button>
-              <Button
-                variant="secondary"
-                onPress={() => navigation.navigate('__ComponentsScreen')}
-                accessibilityLabel="Open Components Screen"
-              >
-                Open Components Screen
-              </Button>
+                    <Text
+                      className={`text-sm font-semibold ${
+                        active ? 'text-paper' : 'text-ink-primary'
+                      }`}
+                    >
+                      {opt.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
             </View>
-          </Section>
+          </View>
 
-          <Section title="Dev — wallet state">
-            <View className="gap-2 p-3">
-              <Button
-                variant="secondary"
-                size="sm"
-                onPress={() => forcePhase('no_wallet')}
-                accessibilityLabel="Set wallet phase to no_wallet"
-              >
-                No wallet
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                onPress={() => forcePhase('locked')}
-                accessibilityLabel="Set wallet phase to locked"
-              >
-                Locked
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                onPress={() => forcePhase('unlocked')}
-                accessibilityLabel="Set wallet phase to unlocked"
-              >
-                Unlocked
-              </Button>
+          <TouchableOpacity
+            onPress={() => {
+              handleLockNow().catch(() => undefined);
+            }}
+            accessibilityLabel="Lock wallet now"
+            accessibilityRole="button"
+            className="flex-row items-center justify-between border-b border-line px-4 py-3.5"
+          >
+            <Text className="text-ink-primary text-[14.5px]">Lock wallet now</Text>
+            <Lock color={p.ink.muted} size={18} />
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={
+              recoveryTarget === undefined
+                ? undefined
+                : () => navigation.navigate('BackupPhrase', { screen: recoveryTarget })
+            }
+            disabled={recoveryTarget === undefined}
+            accessibilityLabel={`Recovery phrase, ${recovery.status}`}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: recoveryTarget === undefined }}
+            className="flex-row items-center justify-between px-4 py-3.5"
+          >
+            <View className="flex-1 mr-3">
+              <Text className="text-ink-primary text-[14.5px]">Recovery phrase</Text>
+              <Text className="text-ink-muted text-xs mt-0.5">{recovery.status}</Text>
             </View>
-          </Section>
-        </>
-      )}
-    </ScrollView>
+            <View className={`rounded-rw-pill px-2.5 py-1 ${badge.box}`}>
+              <Text className={`text-xs font-semibold ${badge.text}`}>{recovery.badge}</Text>
+            </View>
+          </TouchableOpacity>
+        </Section>
+        <Text className="text-ink-muted text-xs mx-5 -mt-2 mb-3">
+          If your device supports biometrics, you can unlock without entering
+          your PIN.
+        </Text>
+
+        <Section title="Privacy">
+          <View className="flex-row items-center justify-between px-4 py-3.5">
+            <View className="flex-1 mr-3">
+              <Text className="text-ink-primary text-[14.5px]">Proxy routing</Text>
+              <Text className="text-ink-muted text-xs mt-0.5">
+                Hide your IP address from RPC nodes and explorers by routing
+                requests through the Meros Wallet relay on Cloudflare. Cloudflare
+                itself sees your IP address and your wallet address.
+              </Text>
+            </View>
+            <Switch
+              value={proxyEnabled}
+              onValueChange={setProxyEnabled}
+              accessibilityLabel="Toggle proxy routing"
+            />
+          </View>
+        </Section>
+
+        <Section title="Smart account · EIP-7702">
+          <View className="px-4 py-3">
+            <SmartAccountSection />
+          </View>
+        </Section>
+
+        <Section title="Advanced">
+          <TouchableOpacity
+            onPress={() => navigation.navigate('TransactionInspector')}
+            accessibilityLabel="Transaction Inspector"
+            accessibilityRole="button"
+            className="flex-row items-center justify-between px-4 py-3.5"
+          >
+            <View className="flex-1 pr-3">
+              <Text className="text-ink-primary text-[14.5px]">
+                Transaction Inspector
+              </Text>
+              <Text className="text-ink-muted text-xs mt-0.5">
+                Check any transaction with TxGuard before you sign it elsewhere.
+              </Text>
+            </View>
+            <ChevronRight color={p.ink.muted} size={16} />
+          </TouchableOpacity>
+        </Section>
+
+        <Section title="About">
+          <View className="flex-row items-center justify-between border-b border-line px-4 py-3.5">
+            <Text className="text-ink-primary text-[14.5px]">Version</Text>
+            <Text accessibilityLabel="App version" className="text-ink-muted text-sm font-mono">
+              {version === undefined ? '…' : version ?? 'Unknown'}
+            </Text>
+          </View>
+          <TouchableOpacity
+            onPress={() => openUrl(SOURCE_CODE_URL)}
+            accessibilityLabel="Open source code"
+            accessibilityRole="link"
+            className="flex-row items-center justify-between border-b border-line px-4 py-3.5"
+          >
+            <Text className="text-ink-primary text-[14.5px]">Source code</Text>
+            <ExternalLink color={p.ink.muted} size={16} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => openUrl(PRIVACY_POLICY_URL)}
+            accessibilityLabel="Open privacy policy"
+            accessibilityRole="link"
+            className="flex-row items-center justify-between px-4 py-3.5"
+          >
+            <Text className="text-ink-primary text-[14.5px]">Privacy policy</Text>
+            <ExternalLink color={p.ink.muted} size={16} />
+          </TouchableOpacity>
+        </Section>
+
+        {__DEV__ && (
+          <>
+            <Section title="Developer">
+              <View className="gap-2 p-3">
+                <Button
+                  variant="secondary"
+                  onPress={() => navigation.navigate('__DevHarness')}
+                  accessibilityLabel="Open FFI DevHarness"
+                >
+                  Open FFI DevHarness
+                </Button>
+                <Button
+                  variant="secondary"
+                  onPress={() => navigation.navigate('__ComponentsScreen')}
+                  accessibilityLabel="Open Components Screen"
+                >
+                  Open Components Screen
+                </Button>
+              </View>
+            </Section>
+
+            <Section title="Dev — wallet state">
+              <View className="gap-2 p-3">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onPress={() => forcePhase('no_wallet')}
+                  accessibilityLabel="Set wallet phase to no_wallet"
+                >
+                  No wallet
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onPress={() => forcePhase('locked')}
+                  accessibilityLabel="Set wallet phase to locked"
+                >
+                  Locked
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onPress={() => forcePhase('unlocked')}
+                  accessibilityLabel="Set wallet phase to unlocked"
+                >
+                  Unlocked
+                </Button>
+              </View>
+            </Section>
+          </>
+        )}
+      </ScrollView>
+    </View>
   );
 }
 

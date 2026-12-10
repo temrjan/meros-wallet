@@ -22,6 +22,9 @@ Thumbs.db
 *.jks
 *.keystore
 keystore.properties
+upload-keystore.properties
+*.p12
+*.pem
 
 # Play Store assets (generated locally, not source-of-truth)
 play-assets/
