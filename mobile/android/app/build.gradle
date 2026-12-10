@@ -297,11 +297,20 @@ dependencies {
 gradle.taskGraph.whenReady { graph ->
     def releaseTasks = graph.allTasks.findAll { it.project == project }*.name
     // packageRelease is the task that writes and signs the release APK;
-    // bundleRelease does not depend on it.
-    def buildsApk = releaseTasks.any { it ==~ /(?i)(assemble|install|package)Release/ }
-    def buildsBundle = releaseTasks.any { it ==~ /(?i)bundleRelease/ }
+    // bundleRelease does not depend on it. The worker tasks are matched too,
+    // so that calling one of them directly cannot skip a check below:
+    // packageReleaseBundle and signReleaseBundle write and sign the AAB,
+    // packageReleaseUniversalApk writes an APK from the bundle.
+    def buildsApk = releaseTasks.any {
+        it ==~ /(?i)(assemble|install|package)Release|packageReleaseUniversalApk/
+    }
+    def buildsBundle = releaseTasks.any {
+        it ==~ /(?i)bundleRelease|(package|sign)ReleaseBundle/
+    }
     if (screenshotBuild && (buildsApk || buildsBundle ||
-            releaseTasks.any { it ==~ /(?i)bundleScreenshots/ })) {
+            releaseTasks.any {
+                it ==~ /(?i)bundleScreenshots|(package|sign)ScreenshotsBundle|packageScreenshotsUniversalApk/
+            })) {
         throw new GradleException(
             "-PscreenshotBuild=true builds only the debug-signed screenshot APK " +
             "(assembleScreenshots).\n" +
@@ -323,6 +332,17 @@ gradle.taskGraph.whenReady { graph ->
             "Release build requires mobile/android/keystore.properties.\n" +
             "Copy keystore.properties.example and fill it in with your local " +
             "offline signing key.\n" +
+            "See docs/ANDROID-RELEASE.md."
+        )
+    }
+    if (buildsBundle && !playUpload && releaseSigning != null) {
+        // Without -PplayUpload the release build type carries the app-signing
+        // key (keystore.properties is present), and -PallowUnsignedRelease must
+        // not turn that into an app-key-signed bundle.
+        throw new GradleException(
+            "A bundle must never be signed with the app-signing key, and " +
+            "mobile/android/keystore.properties is present.\n" +
+            "Build the Google Play bundle with -PplayUpload=true (upload key).\n" +
             "See docs/ANDROID-RELEASE.md."
         )
     }
